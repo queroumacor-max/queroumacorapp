@@ -82,6 +82,12 @@ describe('desdeDoPeriodo / csvDoUso', () => {
     expect(desdeDoPeriodo('tudo', agora)).toBeNull();
     expect(desdeDoPeriodo('xyz', agora)).toBeNull();
   });
+  it('hoje = meia-noite de Brasília (UTC-3) do dia atual', () => {
+    // 2026-09-09T12:00Z → ainda dia 09 em Brasília → meia-noite = 03:00Z do 09.
+    expect(desdeDoPeriodo('hoje', Date.parse('2026-09-09T12:00:00Z'))).toBe('2026-09-09T03:00:00.000Z');
+    // 2026-09-09T02:00Z = 23:00 BRT do dia 08 → hoje em BRT é o 08 → 03:00Z do 08.
+    expect(desdeDoPeriodo('hoje', Date.parse('2026-09-09T02:00:00Z'))).toBe('2026-09-08T03:00:00.000Z');
+  });
   it('CSV com BOM, ponto-e-vírgula (Excel pt-BR) e aspas escapadas', () => {
     const csv = csvDoUso([{ nome: 'Ana "A"', tag: 'ana', fotos: 2, notaMedia: null }]);
     expect(csv.startsWith('\uFEFF"Nome";"@tag";')).toBe(true);

@@ -2,7 +2,7 @@
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import type { NextRequest } from 'next/server';
-import { montarRelatorio, buscarTabela, ehItemDeCamiseta, type DadosBrutos } from '@/lib/api/_services/admin-stats';
+import { montarRelatorio, buscarTabela, ehItemDeCamiseta, inicioDoDiaBrasilia, type DadosBrutos } from '@/lib/api/_services/admin-stats';
 
 const vazio = (): DadosBrutos => ({ profiles: [], posts: [], likes: [], comments: [], referrals: [], orders: [], logos: [], aiUsage: [], quotes: [], reviews: [], follows: [] });
 
@@ -99,6 +99,34 @@ describe('montarRelatorio', () => {
     expect(ana.comentarios).toBe(1);
     expect(r.totais.fotos).toBe(0);
     expect(r.rankings.curtidas[0]).toMatchObject({ id: 'a', n: 1 });
+  });
+
+  it('novos (no período) × novosHoje (desde a meia-noite de Brasília)', () => {
+    const d = vazio();
+    d.profiles = [
+      { id: 'a', name: 'A', created_at: '2026-11-28T05:00:00Z' }, // 02:00 BRT de 28/11 → hoje
+      { id: 'b', name: 'B', created_at: '2026-11-20T12:00:00Z' }, // no período, não hoje
+      { id: 'c', name: 'C', created_at: '2025-01-01T00:00:00Z' }, // antigo
+    ];
+    const r = montarRelatorio(d, { desde: '2026-11-01T00:00:00Z', hojeDesde: '2026-11-28T03:00:00Z' });
+    expect(r.totais.pessoas).toBe(3);
+    expect(r.totais.novos).toBe(2);     // a + b
+    expect(r.totais.novosHoje).toBe(1); // só a
+  });
+
+  it('sem desde conta todos os cadastros; sem hojeDesde, novosHoje é 0', () => {
+    const d = vazio();
+    d.profiles = [{ id: 'a', created_at: '2026-01-01T00:00:00Z' }, { id: 'b', created_at: '2026-05-01T00:00:00Z' }];
+    const r = montarRelatorio(d);
+    expect(r.totais.novos).toBe(2);
+    expect(r.totais.novosHoje).toBe(0);
+  });
+
+  it('inicioDoDiaBrasilia devolve a meia-noite de Brasília (UTC-3) como instante UTC', () => {
+    // 10:00Z do dia 28 → ainda dia 28 em Brasília → meia-noite = 03:00Z do 28.
+    expect(inicioDoDiaBrasilia(new Date('2026-11-28T10:00:00Z'))).toBe('2026-11-28T03:00:00.000Z');
+    // 02:00Z do dia 28 = 23:00 BRT do dia 27 → "hoje" em BRT é o 27 → 03:00Z do 27.
+    expect(inicioDoDiaBrasilia(new Date('2026-11-28T02:00:00Z'))).toBe('2026-11-27T03:00:00.000Z');
   });
   it('quem aparece nas tabelas sem perfil entra como "(sem perfil)" e não derruba nada', () => {
     const d = vazio();

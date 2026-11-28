@@ -9148,6 +9148,12 @@ const CATEGORIAS_DE_USO = [
 ];
 // Inicio do periodo escolhido, em ISO. 'tudo' = sem corte.
 const desdeDoPeriodo = (periodo, agora) => {
+  if (periodo === 'hoje') {
+    // Meia-noite de HOJE em Brasília (UTC-3, sem horário de verão). O offset
+    // explícito -03:00 deixa o instante certo, independente do fuso do PC.
+    const ymd = new Intl.DateTimeFormat('en-CA', { timeZone:'America/Sao_Paulo', year:'numeric', month:'2-digit', day:'2-digit' }).format(new Date(agora || Date.now()));
+    return new Date(ymd + 'T00:00:00-03:00').toISOString();
+  }
   const dias = { '7d':7, '30d':30, '90d':90, '365d':365 }[periodo];
   if (!dias) return null;
   return new Date((agora || Date.now()) - dias * 86400000).toISOString();
@@ -9257,6 +9263,7 @@ const UsoDoApp = () => {
       <div style={{ display:'flex', gap:12, alignItems:'center', flexWrap:'wrap', marginBottom:16 }}>
         <div style={{ fontWeight:700, fontSize:16, color:C.ink }}>📊 Uso do app</div>
         <select value={periodo} onChange={e=>setPeriodo(e.target.value)} style={{ padding:'8px 10px', borderRadius:10, border:'1px solid '+C.border, background:C.white, color:C.ink, fontSize:12, cursor:'pointer' }}>
+          <option value="hoje">Hoje</option>
           <option value="7d">Últimos 7 dias</option>
           <option value="30d">Últimos 30 dias</option>
           <option value="90d">Últimos 90 dias</option>
@@ -9277,6 +9284,7 @@ const UsoDoApp = () => {
             </div>
           ) : null}
           <div style={{ display:'grid', gridTemplateColumns:'repeat(auto-fill, minmax(150px, 1fr))', gap:12, marginBottom:20 }}>
+            <KPICard title="Novos cadastros" value={Number(rel.totais.novos||0).toLocaleString('pt-BR')} sub={Number(rel.totais.novosHoje||0).toLocaleString('pt-BR') + ' hoje · ' + (periodo==='hoje'?'hoje':periodo==='tudo'?'no total':'no período')} trend="" color={C.p1} />
             <KPICard title="Pessoas ativas" value={rel.totais.ativas.toLocaleString('pt-BR')} sub={'de ' + rel.totais.pessoas.toLocaleString('pt-BR') + ' perfis'} trend="" color={C.p3} />
             <KPICard title="Fotos" value={rel.totais.fotos.toLocaleString('pt-BR')} sub="publicadas" trend="" color={C.p1} />
             <KPICard title="Vídeos" value={rel.totais.videos.toLocaleString('pt-BR')} sub="publicados" trend="" color={C.p1} />
