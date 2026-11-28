@@ -66,7 +66,8 @@ export interface Relatorio {
   desde: string | null;
   geradoEm: string;
   totais: {
-    pessoas: number; ativas: number; fotos: number; videos: number; venda: number;
+    pessoas: number; ativas: number; novos: number; novosHoje: number;
+    fotos: number; videos: number; venda: number;
     curtidas: number; comentarios: number; indicacoes: number; pedidos: number;
     camisetas: number; logos: number; ia: number; orcamentos: number; avaliacoes: number;
   };
@@ -152,8 +153,14 @@ const maisRecente = (a: string | null, b: unknown): string | null => {
 };
 
 /** Agrega os arrays crus num relatório por pessoa + rankings. Pura. */
-export function montarRelatorio(d: DadosBrutos, opts: { desde?: string | null; topN?: number; truncado?: string[] } = {}): Relatorio {
+export function montarRelatorio(d: DadosBrutos, opts: { desde?: string | null; hojeDesde?: string | null; topN?: number; truncado?: string[] } = {}): Relatorio {
   const topN = opts.topN ?? 10;
+  // Novos cadastros: contados de `profiles.created_at`. `novos` = dentro do
+  // período selecionado (`desde`); `novosHoje` = desde a meia-noite de Brasília
+  // (`hojeDesde`), independente do período, pra o card sempre mostrar "hoje".
+  const desdeTs = opts.desde ? Date.parse(opts.desde) : NaN;
+  const hojeTs = opts.hojeDesde ? Date.parse(opts.hojeDesde) : NaN;
+  let novos = 0, novosHoje = 0;
   const pessoas = new Map<string, PessoaDoRelatorio>();
   const pessoa = (id: unknown): PessoaDoRelatorio | null => {
     const k = str(id);
@@ -176,12 +183,16 @@ export function montarRelatorio(d: DadosBrutos, opts: { desde?: string | null; t
     p.avatar = str(pr.avatar_url);
     p.papel = str(pr.role) || str(pr.user_type);
     p.cidade = str(pr.city);
+    const criado = Date.parse(String(pr.created_at || ''));
+    if (!Number.isNaN(criado)) {
+      if (Number.isNaN(desdeTs) || criado >= desdeTs) novos++;
+      if (!Number.isNaN(hojeTs) && criado >= hojeTs) novosHoje++;
+    }
   }
   // Posts: fotos × vídeos × à venda; guarda o autor de cada post pras
   // curtidas/comentários RECEBIDOS. Os posts chegam SEM corte de período
   // (a curtida de hoje pode ser num post do ano passado, e sem o dono ela
   // não teria a quem ser creditada); o corte vale só pra CONTAR o post.
-  const desdeTs = opts.desde ? Date.parse(opts.desde) : NaN;
   const noPeriodo = (v: unknown) => Number.isNaN(desdeTs) || Date.parse(String(v || '')) >= desdeTs;
   const autorDoPost = new Map<string, string>();
   for (const po of d.posts) {
@@ -277,6 +288,7 @@ export function montarRelatorio(d: DadosBrutos, opts: { desde?: string | null; t
     totais: {
       pessoas: lista.length,
       ativas: lista.filter(p => p.atividade > 0).length,
+      novos, novosHoje,
       fotos: soma('fotos'), videos: soma('videos'), venda: soma('venda'),
       curtidas: d.likes.length, comentarios: d.comments.filter(c => !c.deleted_at).length,
       indicacoes: d.referrals.length, pedidos: d.orders.length, camisetas: soma('camisetas'),
@@ -297,6 +309,15 @@ export function montarRelatorio(d: DadosBrutos, opts: { desde?: string | null; t
   };
 }
 
+/** Instante UTC da meia-noite de HOJE em Brasília (UTC-3, sem horário de
+ *  verão desde 2019) — usado pra contar "novos cadastros hoje". */
+export function inicioDoDiaBrasilia(agora: Date = new Date()): string {
+  const ymd = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit',
+  }).format(agora);
+  return new Date(ymd + 'T00:00:00-03:00').toISOString();
+}
+
 /** Busca tudo e monta o relatório. `desde` (ISO) limita pelo created_at. */
 export async function gerarRelatorioDeUso(args: {
   supaUrl: string;
@@ -310,7 +331,7 @@ export async function gerarRelatorioDeUso(args: {
   // 5º item = ordem de paginação quando a tabela NÃO tem `id` (a `follows`
   // viva é chave composta: `order=id` voltava 42703 e a métrica saía zerada).
   const tabelas: Array<[keyof DadosBrutos, string, string, string[], string?]> = [
-    ['profiles', 'profiles', 'id,name,business_name,tag,username,avatar_url,role,user_type,city', []],
+    ['profiles', 'profiles', 'id,name,business_name,tag,username,avatar_url,role,user_type,city,created_at', []],
     // Posts SEM período de propósito: ver comentário em montarRelatorio.
     ['posts', 'posts', 'id,user_id,media_url,media_urls,media_type,for_sale,created_at,deleted_at', []],
     ['likes', 'likes', 'post_id,user_id,created_at', periodo('created_at')],
@@ -340,6 +361,6 @@ export async function gerarRelatorioDeUso(args: {
     }
   }));
   if (falhas.length === tabelas.length) throw new ServiceError('Nenhuma tabela respondeu: ' + falhas[0], 502);
-  const rel = montarRelatorio(dados, { desde, truncado: truncado.concat(falhas.map(f => 'falhou: ' + f)) });
+  const rel = montarRelatorio(dados, { desde, hojeDesde: inicioDoDiaBrasilia(), truncado: truncado.concat(falhas.map(f => 'falhou: ' + f)) });
   return rel;
 }

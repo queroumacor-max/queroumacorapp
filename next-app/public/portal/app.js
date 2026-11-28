@@ -17614,6 +17614,17 @@ const CATEGORIAS_DE_USO = [{
 }];
 // Inicio do periodo escolhido, em ISO. 'tudo' = sem corte.
 const desdeDoPeriodo = (periodo, agora) => {
+  if (periodo === 'hoje') {
+    // Meia-noite de HOJE em Brasília (UTC-3, sem horário de verão). O offset
+    // explícito -03:00 deixa o instante certo, independente do fuso do PC.
+    const ymd = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'America/Sao_Paulo',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit'
+    }).format(new Date(agora || Date.now()));
+    return new Date(ymd + 'T00:00:00-03:00').toISOString();
+  }
   const dias = {
     '7d': 7,
     '30d': 30,
@@ -17851,6 +17862,8 @@ const UsoDoApp = () => {
       cursor: 'pointer'
     }
   }, /*#__PURE__*/React.createElement("option", {
+    value: "hoje"
+  }, "Hoje"), /*#__PURE__*/React.createElement("option", {
     value: "7d"
   }, "\xDAltimos 7 dias"), /*#__PURE__*/React.createElement("option", {
     value: "30d"
@@ -17926,6 +17939,12 @@ const UsoDoApp = () => {
       marginBottom: 20
     }
   }, /*#__PURE__*/React.createElement(KPICard, {
+    title: "Novos cadastros",
+    value: Number(rel.totais.novos || 0).toLocaleString('pt-BR'),
+    sub: Number(rel.totais.novosHoje || 0).toLocaleString('pt-BR') + ' hoje · ' + (periodo === 'hoje' ? 'hoje' : periodo === 'tudo' ? 'no total' : 'no período'),
+    trend: "",
+    color: C.p1
+  }), /*#__PURE__*/React.createElement(KPICard, {
     title: "Pessoas ativas",
     value: rel.totais.ativas.toLocaleString('pt-BR'),
     sub: 'de ' + rel.totais.pessoas.toLocaleString('pt-BR') + ' perfis',
