@@ -1,5 +1,29 @@
 # Estado do projeto / convenções (não perguntar de novo)
 
+- **VÍDEO DO FEED TRAVA NO SPINNER E NÃO INICIA (2026-11-29, relato do
+  usuário: "alguns vídeos do @luisaraujo ficam assim, outros normais" —
+  print com quadro preto + spinner). SEM SQL.** Causa provável (não
+  confirmada qual): (1) MP4 com `moov` no FIM do arquivo (gravação de
+  celular sem faststart → a WebView baixa o arquivo quase inteiro antes do
+  1º quadro, no 4G trava) OU (2) HEVC/H.265 (iPhone grava assim por padrão)
+  que a WebView Android não decodifica, às vezes SEM estourar `onError`.
+  Os dois dão "uns tocam, outros não". **FIX DE TELA APLICADO (não conserta
+  o vídeo, só para de mentir):** `PostMedia.tsx` — (a) `onError` com
+  `v.error` agora mostra "Não foi possível tocar este vídeo" + "Tentar de
+  novo" em vez de deixar o spinner eterno; (b) timeout de 12s: se o vídeo
+  NUNCA emitiu `playing` (`jaTocouRef`), troca o spinner pelo ▶ (dá uma ação
+  à pessoa); o timeout de 4s antigo só pegava `paused=true` e buffering
+  deixa `paused=false`, por isso não pegava. tsc + 8 testes de
+  `perfAvatarVideo.test.tsx` verdes. **FIX DE RAIZ EM ABERTO (decisão do
+  usuário):** pra TODO vídeo de celular tocar precisa de transcode no
+  upload. Se a causa for HEVC (Luís no iPhone) → re-encode pra H.264
+  (Cloudflare Stream pago, ou ffmpeg); se for `moov` no fim (Android) →
+  faststart no upload (remux client-side com mp4box.js, grátis, só Android).
+  Diagnóstico barato: **Luís grava em iPhone ou Android?** + o `media error
+  code` no `/admin/errors` filtro `video-fail` (code 4 = HEVC; code 2 =
+  rede/`moov`). O fix de tela está pra commitar na `ccr-9f21767f-vff8ua`,
+  ainda SEM deploy.
+
 - **MURAIS (VIDA DE SÍNDICO): LEITURA 1×/SEMANA (2026-11-29, pedido do
   usuário: "de 2 em 2 dias para 1 vez por semana"). SQL
   `migrations/2026-11-29-oportunidades-cron-semanal.sql` — PASSADO NO CHAT,
