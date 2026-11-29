@@ -24,6 +24,8 @@ import {
   resolveSupabaseEnv,
   type SupabaseEnvPair,
 } from '@/lib/api/security';
+import { runAfterResponse } from '@/lib/api/env';
+import { registrarAcessoApp } from '@/lib/api/accessLog';
 
 // @opennextjs/cloudflare (adapter atual) só suporta o runtime nodejs do
 // Next — não 'edge' (herança do @cloudflare/next-on-pages, que exigia o
@@ -46,9 +48,11 @@ function authEnv(): SupabaseEnvPair | null {
   }
 }
 
-async function validateToken(token: string): Promise<boolean> {
+// Valida o JWT contra o Supabase e devolve o id do dono (null = inválido).
+// O id serve pro registro de acesso (Marco Civil) gravado no login.
+async function validateToken(token: string): Promise<string | null> {
   const env = authEnv();
-  if (!env) return false;
+  if (!env) return null;
   try {
     const res = await fetch(`${env.url}/auth/v1/user`, {
       headers: {
@@ -58,11 +62,11 @@ async function validateToken(token: string): Promise<boolean> {
       cache: 'no-store',
       signal: AbortSignal.timeout(AUTH_TIMEOUT_MS),
     });
-    if (!res.ok) return false;
+    if (!res.ok) return null;
     const data = (await res.json()) as { id?: string };
-    return !!data?.id;
+    return typeof data?.id === 'string' && data.id ? data.id : null;
   } catch {
-    return false;
+    return null;
   }
 }
 
@@ -108,10 +112,15 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     return NextResponse.json({ error: 'Invalid token' }, { status: 400 });
   }
 
-  const valid = await validateToken(accessToken);
-  if (!valid) {
+  const userId = await validateToken(accessToken);
+  if (!userId) {
     return NextResponse.json({ error: 'Token verification failed' }, { status: 401 });
   }
+
+  // Registro de acesso à aplicação (Marco Civil, art. 15): IP + data/hora do
+  // login. Best-effort via service_role, depois da resposta — nunca atrasa
+  // nem derruba o login (fail-open; tolera a tabela ainda não migrada).
+  runAfterResponse(registrarAcessoApp({ userId, request }));
 
   const res = NextResponse.json({ ok: true });
   res.cookies.set({
