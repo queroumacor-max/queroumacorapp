@@ -1,5 +1,54 @@
 # Estado do projeto / convenções (não perguntar de novo)
 
+- **CONFORMIDADE: BANNER DE COOKIES (#1) + LOGS DE ACESSO (#3 Marco Civil)
+  (2026-11-29, pedido do usuário "faça os dois", do checklist de
+  conformidade dos prints).**
+  - **#1 Banner de consentimento de cookies — NO AR: PR #535 (squash
+    `88991ae`).** `lib/cookieConsent.ts` (fonte da verdade, `useSyncExternalStore`,
+    chave `cookie_consent_v1`), `components/CookieConsent.tsx` (montado no
+    `layout.tsx`, fora dos providers, cobre /login e tudo), Aceitar/Rejeitar
+    com o MESMO peso. As MEDIÇÕES do Sentry (browserTracing/Web Vitals +
+    session replay) só ligam com aceite; report de ERRO segue sempre.
+    - **ACHADO P1 DO CODEX (corrigido no PR #536, 29/11): `integrations: []`
+      NÃO desligava o tracing.** O `@sentry/nextjs` injeta
+      `browserTracingIntegration()` como integração DEFAULT (condição
+      `__SENTRY_TRACING__`, que não setamos como flag de build), e o
+      `@sentry/core` `getIntegrationsToSetup` MESCLA array com os defaults
+      (`[...defaults, ...userIntegrations]`) — array vazio deixava o tracing
+      ativo SEM consentimento, com `tracesSampleRate: 1.0`. **Fix:**
+      `sentry.client.config.ts` usa a forma FUNÇÃO de `integrations` (que
+      SUBSTITUI os defaults), filtra `BrowserTracing`/`Replay` e só os
+      reinclui com aceite; + taxas `medir ? 1.0 : 0` como 2ª camada (nome de
+      integração pode mudar entre versões; taxa 0 ainda barra). **REGRA:
+      desligar integração default do Sentry é com a forma FUNÇÃO +
+      `defaultIntegrations:false` OU filtro; `integrations:[]` só ADICIONA.**
+    - No aceite, `ligarMedicoes()` sobe ao vivo (sem reload — reload perdia
+      orçamento em andamento, achado P2 de 28/11 no #535): muta
+      `tracesSampleRate` live + `addIntegration`. O session replay só grava
+      no próximo carregamento (taxa dele fixada no init) — aceitável, nunca
+      coleta sem aceite.
+  - **#3 Registro de acesso à aplicação (Marco Civil art. 15, IP+data/hora,
+    6 meses) — PR #536. SQL `migrations/2026-11-29-access-logs-marco-civil.sql`
+    JÁ RODADO E CONFERIDO NA PRODUÇÃO (2026-11-29, print do usuário: as 5
+    colunas `true` — tabela, RLS, policy admin, função de expurgo, cron). Não
+    pedir pra rodar de novo.** Tabela `access_logs` (user_id FK profiles ON
+    DELETE SET NULL — identificador some na exclusão/LGPD mas o registro de
+    acesso fica/Marco Civil; RLS só admin lê; escrita só service_role),
+    expurgo `purge_access_logs()` aos ~190 dias por cron `purge-access-logs`.
+    Ponto de escrita: `/api/auth/set-session-cookie` (chamado em todo login)
+    grava IP+UA+user_id via `lib/api/accessLog.ts` (`registrarAcessoApp`,
+    service_role, best-effort por `runAfterResponse`, TOLERA tabela ausente —
+    pode subir antes do SQL). `validateToken` passou a devolver o id.
+  - **#536 inclui também o fix P2 (freemium) do Codex:** o modo "sem
+    sugestões" (free acima de 2 orçamentos/dia, de #534) vazava o preço de
+    tabela no PLACEHOLDER do valor unitário e no `ItemDaTabela` do
+    `SeletorDeItens`. Agora o placeholder respeita `ocultarSugestoes` e o
+    seletor esconde o preço (`ocultarPreco`), cumprindo "os valores sugeridos
+    não aparecem".
+  - **O que resta da auditoria é JURÍDICO** (bases legais/LIA, DPA, texto de
+    reembolso, age gate/ECA) → advogado (usuário decidiu adiar). Nada mais
+    code-actionable.
+
 - **COMPRAS IN-APP (ORÇAMENTOS + OBRAS + PRO) — CÓDIGO NO AR, COBRANÇA
   DESLIGADA (PR #484 squash `76a96a3`, deploy run #775 do `deploy.yml`
   terminou `success` — passou pelo portão de preview + smoke; **CONFIRMADO
