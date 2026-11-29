@@ -15,10 +15,17 @@ import * as Sentry from '@sentry/nextjs';
 import { useCookieConsent } from '@/lib/cookieConsent';
 
 // Liga as medições do Sentry AO VIVO, sem recarregar a página (não perde
-// trabalho em andamento). As taxas já estão fixas no sentry.client.config;
-// só faltava a presença das integrações, que adicionamos aqui no aceite.
+// trabalho em andamento). Sem consentimento o config nasce com as integrações
+// de medição removidas E as taxas em 0. No aceite: sobe a taxa de tracing (os
+// próximos spans passam a amostrar) e adiciona as integrações. O session
+// replay só começa a gravar no PRÓXIMO carregamento (a taxa dele é fixada no
+// init e não é mutável aqui) — aceitável: nunca COLETA sem aceite, no máximo
+// coleta um pouco menos nesta sessão. Best-effort; o reload sairia caro
+// (perde trabalho em andamento — achado P2 de 28/11).
 function ligarMedicoes() {
   try {
+    const opts = Sentry.getClient()?.getOptions();
+    if (opts) opts.tracesSampleRate = 1.0;
     Sentry.addIntegration(Sentry.browserTracingIntegration());
     Sentry.addIntegration(Sentry.replayIntegration({ maskAllText: true, blockAllMedia: true }));
   } catch {

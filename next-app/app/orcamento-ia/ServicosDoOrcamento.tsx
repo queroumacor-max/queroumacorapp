@@ -141,6 +141,7 @@ export function ServicosDoOrcamento({ servicos, onChange, ocultarSugestoes = fal
           onClose={() => setSeletorAberto(false)}
           onEscolher={novoServicoDaTabela}
           alturaInicial={alturaDoAcesso(ultimo?.acesso)}
+          ocultarSugestoes={ocultarSugestoes}
         />
       ) : null}
     </div>
@@ -515,6 +516,7 @@ function ItensDoServico({
           onClose={() => setSeletorAberto(false)}
           onEscolher={adicionarDaTabela}
           alturaInicial={alturaDoAcesso(acesso)}
+          ocultarSugestoes={ocultarSugestoes}
         />
       ) : null}
     </div>
@@ -612,7 +614,7 @@ function LinhaDeItem({
             inputMode="decimal"
             value={s.valorUnitario}
             onChange={(e) => onChange({ valorUnitario: e.target.value })}
-            placeholder={sug ? `sugestão: ${fmtBRL(sug.medio)}` : 'ex: 25,00'}
+            placeholder={sug && !ocultarSugestoes ? `sugestão: ${fmtBRL(sug.medio)}` : 'ex: 25,00'}
             className={inputCls}
           />
         </label>
@@ -693,10 +695,12 @@ function SeletorDeItens({
   onClose,
   onEscolher,
   alturaInicial,
+  ocultarSugestoes = false,
 }: {
   onClose: () => void;
   onEscolher: (item: PriceItem) => void;
   alturaInicial: PriceAltura | null;
+  ocultarSugestoes?: boolean;
 }) {
   const { items, loading, error, vazio } = usePriceTable();
   const [busca, setBusca] = useState('');
@@ -837,7 +841,12 @@ function SeletorDeItens({
               </p>
               <ul className="flex flex-col gap-1.5">
                 {filtrados.map((item) => (
-                  <ItemDaTabela key={item.id} item={item} onClick={() => onEscolher(item)} />
+                  <ItemDaTabela
+                    key={item.id}
+                    item={item}
+                    onClick={() => onEscolher(item)}
+                    ocultarPreco={ocultarSugestoes}
+                  />
                 ))}
               </ul>
             </>
@@ -849,7 +858,15 @@ function SeletorDeItens({
   );
 }
 
-function ItemDaTabela({ item, onClick }: { item: PriceItem; onClick: () => void }) {
+function ItemDaTabela({
+  item,
+  onClick,
+  ocultarPreco = false,
+}: {
+  item: PriceItem;
+  onClick: () => void;
+  ocultarPreco?: boolean;
+}) {
   const semValor = semValorPublicado(item);
   const subtitulo = [item.grupo, item.tipo, rotuloAltura(item.altura)].filter(Boolean).join(' · ');
   return (
@@ -879,21 +896,26 @@ function ItemDaTabela({ item, onClick }: { item: PriceItem; onClick: () => void 
             </span>
           ) : null}
         </span>
-        <span style={{ textAlign: 'right', flexShrink: 0 }}>
-          {semValor ? (
-            <span style={{ fontSize: 11, color: 'var(--color-muted)' }}>sem valor</span>
-          ) : (
-            <>
-              <span
-                className="block font-extrabold"
-                style={{ fontSize: 14, color: 'var(--color-ink)', whiteSpace: 'nowrap' }}
-              >
-                R$ {fmtBRL(item.preco_medio)}
-              </span>
-              <span style={{ fontSize: 10, color: 'var(--color-muted)' }}>/{unidadeCurta(item.unidade)}</span>
-            </>
-          )}
-        </span>
+        {/* Free acima do limite diário não vê o preço de tabela (regra do
+            freemium: "os valores sugeridos não aparecem"). Só o nome do item,
+            pra montar o serviço; o valor ele preenche. */}
+        {ocultarPreco ? null : (
+          <span style={{ textAlign: 'right', flexShrink: 0 }}>
+            {semValor ? (
+              <span style={{ fontSize: 11, color: 'var(--color-muted)' }}>sem valor</span>
+            ) : (
+              <>
+                <span
+                  className="block font-extrabold"
+                  style={{ fontSize: 14, color: 'var(--color-ink)', whiteSpace: 'nowrap' }}
+                >
+                  R$ {fmtBRL(item.preco_medio)}
+                </span>
+                <span style={{ fontSize: 10, color: 'var(--color-muted)' }}>/{unidadeCurta(item.unidade)}</span>
+              </>
+            )}
+          </span>
+        )}
         <span aria-hidden="true" style={{ color: 'var(--color-p1)', fontWeight: 800, flexShrink: 0 }}>
           +
         </span>
