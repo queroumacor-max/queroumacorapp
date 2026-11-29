@@ -1,5 +1,18 @@
 # Estado do projeto / convenções (não perguntar de novo)
 
+- **MURAIS (VIDA DE SÍNDICO): LEITURA 1×/SEMANA (2026-11-29, pedido do
+  usuário: "de 2 em 2 dias para 1 vez por semana"). SQL
+  `migrations/2026-11-29-oportunidades-cron-semanal.sql` — PASSADO NO CHAT,
+  conferir se o usuário confirmou rodado antes de afirmar.** O cron
+  `oportunidades-varredura` segue de 15 em 15 min (`7,22,37,52 * * * *`); a
+  mudança é só na função `run_oportunidades_varredura_alternada()`: `d % 2`
+  → `d % 7` (libera a cada 7 dias a partir de 12/11/2026) e o horário gira
+  por SEMANA (`(d/7) % 4` entre 9h/14h/11h/16h BRT, janela de 3 h). 12
+  disparos × 12 murais = 144 ≥ ~120 ativos, cobre todos numa janela. Nome
+  da função mantido ("alternada") pra não reescrever o agendamento.
+  **PENDENTE (opcional): o texto da caixa no portal ainda diz "2 dias"**
+  (v=20261111d) — só muda ao recompilar o `app.js`/SRI; não mexido.
+
 - **CONFORMIDADE: BANNER DE COOKIES (#1) + LOGS DE ACESSO (#3 Marco Civil)
   (2026-11-29, pedido do usuário "faça os dois", do checklist de
   conformidade dos prints).**
