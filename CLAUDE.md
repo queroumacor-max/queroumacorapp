@@ -3,7 +3,9 @@
 - **MURAIS (VIDA DE SÍNDICO): LEITURA 1×/SEMANA (2026-11-29, pedido do
   usuário: "de 2 em 2 dias para 1 vez por semana"). SQL
   `migrations/2026-11-29-oportunidades-cron-semanal.sql` — PASSADO NO CHAT,
-  conferir se o usuário confirmou rodado antes de afirmar.** O cron
+  usuário disse "rodei" (29/11); AINDA FALTAM as 2 linhas da conferência
+  (`ok=true` nas duas) — não dar como confirmado sem elas, pedir antes de
+  afirmar.** O cron
   `oportunidades-varredura` segue de 15 em 15 min (`7,22,37,52 * * * *`); a
   mudança é só na função `run_oportunidades_varredura_alternada()`: `d % 2`
   → `d % 7` (libera a cada 7 dias a partir de 12/11/2026) e o horário gira
