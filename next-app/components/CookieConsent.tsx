@@ -11,7 +11,20 @@
 'use client';
 
 import Link from 'next/link';
+import * as Sentry from '@sentry/nextjs';
 import { useCookieConsent } from '@/lib/cookieConsent';
+
+// Liga as medições do Sentry AO VIVO, sem recarregar a página (não perde
+// trabalho em andamento). As taxas já estão fixas no sentry.client.config;
+// só faltava a presença das integrações, que adicionamos aqui no aceite.
+function ligarMedicoes() {
+  try {
+    Sentry.addIntegration(Sentry.browserTracingIntegration());
+    Sentry.addIntegration(Sentry.replayIntegration({ maskAllText: true, blockAllMedia: true }));
+  } catch {
+    // Sentry pode não estar inicializado (DSN ausente) — sem problema.
+  }
+}
 
 export function CookieConsent() {
   const { estado, aceitar, rejeitar } = useCookieConsent();
@@ -72,8 +85,7 @@ export function CookieConsent() {
           type="button"
           onClick={() => {
             aceitar();
-            // Recarrega pra o Sentry reinicializar com as medições ligadas.
-            try { window.location.reload(); } catch { /* noop */ }
+            ligarMedicoes(); // sem reload: não perde o que a pessoa está preenchendo
           }}
           style={{ ...btn, background: 'var(--color-ink)', color: 'var(--color-white-fixed, #fff)' }}
         >

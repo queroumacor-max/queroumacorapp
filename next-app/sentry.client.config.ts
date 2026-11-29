@@ -24,11 +24,16 @@ Sentry.init({
       ? 'production'
       : 'preview',
   replaysSessionSampleRate: 0.0,
-  // Replay em erro é MEDIÇÃO → só com consentimento (senão 0).
-  replaysOnErrorSampleRate: medir ? 1.0 : 0.0,
+  // As TAXAS ficam fixas: sem as integrações de medição elas são inertes
+  // (nenhuma transação/replay é criada). O gate do consentimento é só a
+  // PRESENÇA das integrações abaixo — assim o banner consegue LIGAR as
+  // medições ao vivo (Sentry.addIntegration), sem recarregar a página e sem
+  // perder trabalho em andamento.
+  replaysOnErrorSampleRate: 1.0,
   beforeSend: sentryBeforeSend,
   // Integrações de MEDIÇÃO (Web Vitals + replay) só entram com consentimento.
-  // Sem aceite, o Sentry fica só com o report de erro padrão.
+  // Sem aceite, o Sentry fica só com o report de erro padrão; ao aceitar, o
+  // banner as adiciona em runtime.
   integrations: medir
     ? [
         // browserTracingIntegration auto-captura Web Vitals (LCP, INP, CLS,
@@ -39,8 +44,8 @@ Sentry.init({
         Sentry.replayIntegration({ maskAllText: true, blockAllMedia: true }),
       ]
     : [],
-  // Web Vitals só com consentimento; sem aceite, 0 (nenhuma transação).
-  tracesSampleRate: medir ? 1.0 : 0,
+  // Fixo: inerte enquanto a browserTracingIntegration não estiver presente.
+  tracesSampleRate: 1.0,
   tracePropagationTargets: [
     /^https:\/\/(?:.*\.)?queroumacor\.com\.br/,
     /^https:\/\/uwqebaqweehiljsqkifm\.supabase\.co/,
