@@ -11,6 +11,7 @@ import { AuthGateProvider } from '@/components/AuthGate';
 import { ServiceWorkerRegister } from '@/components/ServiceWorkerRegister';
 import { AndroidWebViewScrollPin } from '@/components/AndroidWebViewScrollPin';
 import { EmailVerifyBanner } from '@/components/EmailVerifyBanner';
+import { CookieConsent } from '@/components/CookieConsent';
 import './globals.css';
 
 // Domínio do Supabase pra preconnect — economiza 100-300ms no primeiro request
@@ -189,6 +190,9 @@ export default function RootLayout({
             prende o documento em scrollY=1 pra que o SwipeRefreshLayout
             nunca arme o reload. No-op fora do WebView Android. */}
         <AndroidWebViewScrollPin />
+        {/* Banner de consentimento de cookies/medições (LGPD). Fora dos
+            providers: independe de auth e cobre /login, /signup e tudo mais. */}
+        <CookieConsent />
         <AuthProvider>
           <QueryProvider>
             <DialogProvider>
