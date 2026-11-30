@@ -23,9 +23,23 @@
   code` no `/admin/errors` filtro `video-fail` (code 4 = HEVC; code 2 =
   rede/`moov`). **FIX DE TELA NO AR: PR #537 (squash), mergeado na `main`
   2026-11-30; deploy do `deploy.yml` disparado (a pedido do usuário "Sim,
-  dispara").** Aparelho/causa raiz: usuário respondeu "não sei / os dois" —
-  falta o link de um vídeo do Luís pra eu inspecionar o container (HEVC ×
-  moov) OU partir pro Cloudflare Stream, que conserta os dois casos.
+  dispara").** **CAUSA RAIZ CONFIRMADA = HEVC/H.265 (2026-11-30, print do
+  `/admin/errors` filtro `video-fail`): esmagadora maioria `media error
+  code 3` (DECODE) + alguns `code 4` (SRC_NOT_SUPPORTED), ZERO `code 2`;
+  user-agent das falhas = `Android 10 ... Chrome Mobile`.** Ou seja: é
+  CODEC, não rede — `moov` no fim está DESCARTADO (seria code 2). O Luís
+  grava no iPhone (HEVC por padrão); a WebView do Android não decodifica
+  H.265 → falha só pra quem assiste no Android (num iPhone o mesmo vídeo
+  tocaria). **O conserto grátis (faststart/mp4box) NÃO resolve** — só move
+  o `moov`, não troca o codec. **Único conserto real = transcodar pra H.264
+  no upload.** Opções apresentadas ao usuário (decisão pendente): (A)
+  Cloudflare Stream (pago, recorrente, conserta tudo + adaptativo; no
+  Worker não há ffmpeg server-side, então é o caminho natural); (B)
+  ffmpeg.wasm client-side no upload (grátis, mas pesado/arriscado em
+  Android fraco + exige cross-origin isolation na WebView); (C) stopgap
+  grátis sem código: pedir ao Luís pra gravar em "Mais compatível" (iPhone
+  → Ajustes → Câmera → Formatos → Mais compatível = H.264) — não conserta
+  vídeo já postado nem outros usuários de iPhone.
 
 - **MURAIS (VIDA DE SÍNDICO): LEITURA 1×/SEMANA (2026-11-29, pedido do
   usuário: "de 2 em 2 dias para 1 vez por semana"). SQL
