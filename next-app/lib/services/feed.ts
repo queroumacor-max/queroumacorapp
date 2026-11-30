@@ -259,6 +259,7 @@ async function fetchFeedV2(params: FetchFeedParams): Promise<FeedPage | null> {
   });
 
   await anexarFotosExtras(items);
+  await anexarStream(items);
 
   const lastRow = rows[rows.length - 1];
   const nextCursor = lastRow?.created_at ?? null;
@@ -720,5 +721,48 @@ async function anexarFotosExtras(items: FeedPost[]): Promise<void> {
     }
   } catch {
     // Coluna ausente / rede ruim: o feed continua com a primeira foto.
+  }
+}
+
+/**
+ * Preenche `stream_url` (MP4 H.264 do Cloudflare Stream) dos posts da página
+ * que já foram transcodados. Com ele, o PostCard serve o H.264 no lugar do
+ * `media_url` original (que pode ser HEVC de iPhone, invisível no Android).
+ * Só é gravado quando o MP4 fica pronto, então `stream_url not null` já
+ * significa pronto. Coluna ausente (SQL não rodou) / Stream desligado → no-op.
+ */
+async function anexarStream(items: FeedPost[]): Promise<void> {
+  if (items.length === 0) return;
+  try {
+    const sb = getSupabase();
+    const ids = items.map((p) => p.id);
+    const { data, error } = await (sb.from('posts') as unknown as {
+      select: (cols: string) => {
+        in: (col: string, vals: string[]) => {
+          not: (
+            col: string,
+            op: string,
+            val: null,
+          ) => Promise<{ data: unknown[] | null; error: unknown }>;
+        };
+      };
+    })
+      .select('id, stream_url')
+      .in('id', ids)
+      .not('stream_url', 'is', null);
+    if (error || !data) return;
+    const porId = new Map<string, string>();
+    for (const linha of data as Array<{ id: string; stream_url: string | null }>) {
+      if (typeof linha.stream_url === 'string' && linha.stream_url) {
+        porId.set(linha.id, linha.stream_url);
+      }
+    }
+    if (porId.size === 0) return;
+    for (const p of items) {
+      const u = porId.get(p.id);
+      if (u) p.stream_url = u;
+    }
+  } catch {
+    // Coluna ausente / Stream desligado / rede ruim: feed usa o media_url.
   }
 }

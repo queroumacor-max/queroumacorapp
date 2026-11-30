@@ -35,6 +35,7 @@ import { moderateContent } from './moderate';
 import { moderateVideoPost } from './moderate-video';
 import { isVideoPost } from '../../utils';
 import { logSecurityEvent } from '../securityEvents';
+import { iniciarStreamParaPost } from './stream';
 
 const MAX_HASH_BYTES = 20 * 1024 * 1024;
 const FETCH_TIMEOUT_MS = 10000;
@@ -408,6 +409,16 @@ export async function approvePost(args: {
     });
     if (!ok && !(await jaAprovadoPorOutro(postId))) {
       throw new ServiceError('o post mudou durante a análise', 409);
+    }
+    // Stream (2026-11-30): vídeo de iPhone grava em HEVC, que a WebView do
+    // Android não decodifica. Se o Stream estiver ligado, manda transcodar
+    // pra H.264 (o feed passa a servir o stream_url quando ficar pronto).
+    // Best-effort: desligado = no-op instantâneo; falha nunca derruba a
+    // aprovação (o vídeo já está aprovado e no ar via media_url).
+    try {
+      await iniciarStreamParaPost({ postId, sourceUrl: novaMediaUrl, nome: postId });
+    } catch {
+      /* best-effort */
     }
     return { status: 'approved', revisao: out.status === 'pending', video: true };
   }

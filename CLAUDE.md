@@ -62,6 +62,29 @@
       US$2,50/mês de storage + entrega conforme audiência. Precisa ativar
       Stream na conta Cloudflare + integração (subir vídeo pro Stream no
       upload, guardar o UID, player HLS). Decisão de custo = do usuário.
+  - **STREAM PREPARADO, DESLIGADO POR FLAG (2026-11-30, pedido do usuário
+    "prepara o Stream"). SQL `migrations/2026-11-30-posts-stream.sql`
+    (colunas `stream_uid`/`stream_status`/`stream_url` + índices) — AINDA NÃO
+    RODADO. Código NO AR? ver PR.** Tudo é no-op enquanto as envs do Stream
+    não existirem (`isStreamEnabled()` = tem `CF_STREAM_ACCOUNT_ID` +
+    `CF_STREAM_API_TOKEN`). Arquivos: `lib/api/_services/stream.ts` (copy →
+    downloads MP4 → status → webhook-verify HMAC + update posts por uid;
+    puras testadas em `__tests__/services/stream.test.ts`),
+    `app/api/stream/webhook/route.ts` (assinatura `Webhook-Signature`
+    time+sig1 HMAC-SHA256 de `<time>.<body>`), `app/api/admin/stream-backfill`
+    (MUTIRÃO: ingere vídeo sem stream + reconcilia pendentes; auth por
+    `x-internal-secret`=`PUSH_INTERNAL_SECRET`, `?limit` máx 50). Wiring:
+    `approvePost` manda vídeo aprovado pro Stream (best-effort, não derruba
+    aprovação); `feed.ts anexarStream` + `PostCard` servem `stream_url`
+    (H.264) quando pronto, senão `media_url`. **Playback = MP4 download
+    (H.264) num `<video>` normal** (sem hls.js) — toca no Android. **Os
+    vídeos JÁ postados do Luís são consertados pelo mutirão SEM ele reenviar**
+    (o original fica no storage; o Stream busca de lá). Ativação (envs,
+    webhook, WAF skip `/api/stream/webhook`, SQL, rodar o backfill):
+    `docs/STREAM_SETUP.md`. **Formatos da API do Stream confirmados por doc/
+    busca, NÃO contra a conta real** (o ambiente não alcança a Cloudflare) —
+    validar o 1º vídeo ponta a ponta ao ligar. **Media Transformations foi
+    DESCARTADO**: exige input já em H.264, não transcoda HEVC.
 
 - **MURAIS (VIDA DE SÍNDICO): LEITURA 1×/SEMANA (2026-11-29, pedido do
   usuário: "de 2 em 2 dias para 1 vez por semana"). SQL

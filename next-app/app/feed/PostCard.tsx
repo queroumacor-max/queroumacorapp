@@ -492,7 +492,9 @@ function PostCardInner({ post, muted, onToggleMute }: PostCardProps) {
             />
           ) : (
             <PostMedia
-              url={post.media_url}
+              // Vídeo transcodado (H.264) tem prioridade: toca no Android. Post
+              // sem stream (foto, ou vídeo ainda não processado) usa o media_url.
+              url={post.stream_url || post.media_url}
               mediaType={post.media_type}
               mediaWidth={post.media_width}
               mediaHeight={post.media_height}
