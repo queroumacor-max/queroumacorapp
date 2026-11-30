@@ -115,7 +115,12 @@
       `CF_STREAM_API_TOKEN` no Worker de produção) OU `PUSH_INTERNAL_SECRET`
       ausente. Ou seja: as 3 envs do Stream NÃO estão ativas no
       `queroumacor-next-production` (setadas no painel errado/preview, não
-      salvas, ou o deploy não pegou). Diagnóstico: ler o corpo do 503
+      salvas, ou o deploy não pegou). **RESOLVIDO (2026-11-30): só o
+      `CF_STREAM_ACCOUNT_ID` (criado como TEXTO) tinha sido apagado pelo deploy;
+      `CF_STREAM_API_TOKEN` e `CF_STREAM_WEBHOOK_SECRET` eram Secret e
+      sobreviveram. Recriado o Account ID como Secret + deploy; agora as 3 são
+      Secret. O webhook NÃO precisa re-registro — o secret no Worker é o do
+      registro que deu `success=True`.** Diagnóstico (histórico): ler o corpo do 503
       (`stream desativado` = envs do Stream faltando; `desativado` =
       PUSH_INTERNAL_SECRET). Até setar as 3 envs no Worker de produção + Save,
       o conserto por link e o fluxo automático ficam 503.
