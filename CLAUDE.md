@@ -21,8 +21,11 @@
   faststart no upload (remux client-side com mp4box.js, grátis, só Android).
   Diagnóstico barato: **Luís grava em iPhone ou Android?** + o `media error
   code` no `/admin/errors` filtro `video-fail` (code 4 = HEVC; code 2 =
-  rede/`moov`). O fix de tela está pra commitar na `ccr-9f21767f-vff8ua`,
-  ainda SEM deploy.
+  rede/`moov`). **FIX DE TELA NO AR: PR #537 (squash), mergeado na `main`
+  2026-11-30; deploy do `deploy.yml` disparado (a pedido do usuário "Sim,
+  dispara").** Aparelho/causa raiz: usuário respondeu "não sei / os dois" —
+  falta o link de um vídeo do Luís pra eu inspecionar o container (HEVC ×
+  moov) OU partir pro Cloudflare Stream, que conserta os dois casos.
 
 - **MURAIS (VIDA DE SÍNDICO): LEITURA 1×/SEMANA (2026-11-29, pedido do
   usuário: "de 2 em 2 dias para 1 vez por semana"). SQL
