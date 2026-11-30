@@ -103,6 +103,30 @@
       projeto certo "queroumacor@gmail.com's Project", 3 colunas ok=true). Não
       pedir pra rodar de novo.** Faltam só (3) as envs, (4) webhook+secret,
       (5) WAF skip. Depois: validar 1 vídeo ponta a ponta; só então o mutirão.
+    - **ATUALIZAÇÃO (2026-11-30, noite):** (4) WEBHOOK REGISTRADO com sucesso
+      (`PUT .../stream/webhook` → `$r.success=True`); PORÉM o `result.secret`
+      talvez NÃO tenha sido salvo em `CF_STREAM_WEBHOOK_SECRET` (o usuário
+      copiou o TOKEN pro clipboard, não o secret, e removeu as variáveis) —
+      confirmar/re-registrar e setar a env se faltar (o webhook regenera o
+      secret a cada PUT). (3) ENVS DO STREAM: o endpoint
+      `/api/admin/stream-backfill?postId=<uuid>` (NO AR desde PR #540, deploy
+      `success`) devolveu **503 pra todos os 6 vídeos do Luís** — e 503 só sai
+      se `isStreamEnabled()` é falso (faltam `CF_STREAM_ACCOUNT_ID`/
+      `CF_STREAM_API_TOKEN` no Worker de produção) OU `PUSH_INTERNAL_SECRET`
+      ausente. Ou seja: as 3 envs do Stream NÃO estão ativas no
+      `queroumacor-next-production` (setadas no painel errado/preview, não
+      salvas, ou o deploy não pegou). Diagnóstico: ler o corpo do 503
+      (`stream desativado` = envs do Stream faltando; `desativado` =
+      PUSH_INTERNAL_SECRET). Até setar as 3 envs no Worker de produção + Save,
+      o conserto por link e o fluxo automático ficam 503.
+    - **CONSERTO POR LINK NO AR (2026-11-30): PR #540 (squash), deploy
+      `success`.** `POST /api/admin/stream-backfill?postId=<uuid>` ingere 1
+      vídeo (fica `pending`) e, chamado de novo, reconcilia pra `ready`; NÃO
+      depende do webhook secret (`processarVideoPronto` consulta o download
+      direto). Serve pra consertar vídeo antigo sob demanda sem rodar o acervo
+      (1 vídeo cabe nos 100 min grátis). Os 100 min são o bônus do plano Pro
+      do domínio; passar disso = armazenamento avulso US$5/1.000 min no painel
+      do Stream (não é upgrade de plano).
 
 - **MURAIS (VIDA DE SÍNDICO): LEITURA 1×/SEMANA (2026-11-29, pedido do
   usuário: "de 2 em 2 dias para 1 vez por semana"). SQL
