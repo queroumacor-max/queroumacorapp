@@ -345,6 +345,55 @@ export async function processarVideoPronto(uid: string): Promise<StreamStatus> {
   return 'pending';
 }
 
+/** Heurística leve de "é vídeo" por extensão da URL (cobre post legado sem media_type). */
+function urlPareceVideo(url: string | null): boolean {
+  return !!url && /\.(mp4|mov|webm|m4v|qt)(\?|#|$)/i.test(url);
+}
+
+export interface PostStreamResult {
+  encontrado: boolean;
+  acao: 'ingerido' | 'reconciliado' | 'ja_pronto' | 'erro' | 'nao_e_video' | 'sem_url' | 'nenhuma';
+  status: StreamStatus | null;
+  stream_url?: string | null;
+}
+
+/**
+ * Conserta UM post pelo id (o UUID do link `?post=<uuid>`). Usado pra testar/
+ * validar um vídeo específico (ex.: os do @luisaraujo) sem rodar o acervo todo.
+ * - sem stream_uid + é vídeo → ingere (fica `pending`; chamar de novo em ~1min
+ *   ou deixar o webhook promover a `ready`);
+ * - já tem stream_uid → reconcilia (promove a `ready` se o MP4 H.264 ficou pronto).
+ * Não filtra por status, então funciona em qualquer post que você colar.
+ */
+export async function streamParaUmPost(postId: string): Promise<PostStreamResult> {
+  if (!isStreamEnabled()) return { encontrado: false, acao: 'nenhuma', status: null };
+  const rows = await selectPosts(
+    `select=id,media_url,media_type,stream_uid,stream_status,stream_url&id=eq.${encodeURIComponent(postId)}&limit=1`,
+  );
+  const p = rows[0];
+  if (!p) return { encontrado: false, acao: 'nenhuma', status: null };
+
+  const mediaType = typeof p.media_type === 'string' ? p.media_type : null;
+  const url = typeof p.media_url === 'string' ? p.media_url : null;
+  const uid = typeof p.stream_uid === 'string' ? p.stream_uid : null;
+
+  if (uid) {
+    const st = await processarVideoPronto(uid);
+    return {
+      encontrado: true,
+      acao: st === 'ready' ? 'ja_pronto' : st === 'error' ? 'erro' : 'reconciliado',
+      status: st,
+    };
+  }
+  if (mediaType !== 'video' && !urlPareceVideo(url)) {
+    return { encontrado: true, acao: 'nao_e_video', status: null };
+  }
+  if (!url) return { encontrado: true, acao: 'sem_url', status: null };
+
+  const ok = await iniciarStreamParaPost({ postId, sourceUrl: url });
+  return { encontrado: true, acao: ok ? 'ingerido' : 'erro', status: ok ? 'pending' : null };
+}
+
 export interface BackfillResult {
   ingeridos: number;
   reconciliados: number;

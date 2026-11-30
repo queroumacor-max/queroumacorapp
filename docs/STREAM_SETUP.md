@@ -56,6 +56,19 @@ porém **DESLIGADO até as envs abaixo existirem** — com elas ausentes, nada m
   pg_cron, igual ao `posts-sweep-pending`.) **O Luís NÃO precisa reenviar nada** —
   o arquivo original dele continua no storage; o mutirão pega de lá.
 
+- **Testar/consertar UM vídeo pelo link** (antes de rodar o acervo inteiro — 1
+  vídeo fica dentro dos 100 min grátis, não custa nada): pegue o UUID do link
+  `?post=<uuid>` e chame com `?postId=`:
+  ```
+  curl -X POST "https://queroumacor.com.br/api/admin/stream-backfill?postId=<UUID>" \
+    -H "x-internal-secret: <PUSH_INTERNAL_SECRET>"
+  ```
+  1ª chamada ingere (`acao:"ingerido", status:"pending"`). Espere ~1 min e chame
+  de novo o MESMO postId: quando o MP4 H.264 ficar pronto vem
+  `acao:"ja_pronto", status:"ready"` e o feed passa a servir o H.264 (toca no
+  Android). O webhook também promove sozinho; a 2ª chamada é só pra conferir na
+  hora.
+
 ## Limites / a validar no 1º teste
 
 - Os formatos da API do Stream aqui foram confirmados por doc/busca, não contra a

@@ -20,7 +20,7 @@ import {
   rateLimitResponse,
 } from '@/lib/api/security';
 import { safeEqual } from '@/lib/api/_services/whatsapp';
-import { backfillStream, isStreamEnabled } from '@/lib/api/_services/stream';
+import { backfillStream, streamParaUmPost, isStreamEnabled } from '@/lib/api/_services/stream';
 
 export const runtime = 'nodejs';
 
@@ -40,7 +40,23 @@ export async function POST(request: NextRequest): Promise<Response> {
   });
   if (!rl.allowed) return rateLimitResponse(rl);
 
-  const limiteParam = Number(new URL(request.url).searchParams.get('limit'));
+  const url = new URL(request.url);
+
+  // Conserto de UM post pelo id (o UUID do link ?post=<uuid>): pra testar um
+  // vídeo antes de rodar o acervo inteiro. Ex.: ?postId=7c5109ac-...
+  const postId = url.searchParams.get('postId');
+  if (postId) {
+    try {
+      const r = await streamParaUmPost(postId);
+      console.log('[stream-backfill] post', postId, JSON.stringify(r));
+      return jsonResponse({ ok: true, postId, ...r });
+    } catch (e) {
+      console.warn('[stream-backfill] erro post', e instanceof Error ? e.message : e);
+      return jsonResponse({ ok: false, error: 'erro interno' }, 500);
+    }
+  }
+
+  const limiteParam = Number(url.searchParams.get('limit'));
   const limite = Number.isFinite(limiteParam) && limiteParam > 0 ? Math.min(limiteParam, 50) : 10;
 
   try {
