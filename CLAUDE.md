@@ -103,6 +103,79 @@
       projeto certo "queroumacor@gmail.com's Project", 3 colunas ok=true). Não
       pedir pra rodar de novo.** Faltam só (3) as envs, (4) webhook+secret,
       (5) WAF skip. Depois: validar 1 vídeo ponta a ponta; só então o mutirão.
+    - **ATUALIZAÇÃO (2026-11-30, noite):** (4) WEBHOOK REGISTRADO com sucesso
+      (`PUT .../stream/webhook` → `$r.success=True`); PORÉM o `result.secret`
+      talvez NÃO tenha sido salvo em `CF_STREAM_WEBHOOK_SECRET` (o usuário
+      copiou o TOKEN pro clipboard, não o secret, e removeu as variáveis) —
+      confirmar/re-registrar e setar a env se faltar (o webhook regenera o
+      secret a cada PUT). (3) ENVS DO STREAM: o endpoint
+      `/api/admin/stream-backfill?postId=<uuid>` (NO AR desde PR #540, deploy
+      `success`) devolveu **503 pra todos os 6 vídeos do Luís** — e 503 só sai
+      se `isStreamEnabled()` é falso (faltam `CF_STREAM_ACCOUNT_ID`/
+      `CF_STREAM_API_TOKEN` no Worker de produção) OU `PUSH_INTERNAL_SECRET`
+      ausente. Ou seja: as 3 envs do Stream NÃO estão ativas no
+      `queroumacor-next-production` (setadas no painel errado/preview, não
+      salvas, ou o deploy não pegou). **RESOLVIDO (2026-11-30): só o
+      `CF_STREAM_ACCOUNT_ID` (criado como TEXTO) tinha sido apagado pelo deploy;
+      `CF_STREAM_API_TOKEN` e `CF_STREAM_WEBHOOK_SECRET` eram Secret e
+      sobreviveram. Recriado o Account ID como Secret + deploy; agora as 3 são
+      Secret. O webhook NÃO precisa re-registro — o secret no Worker é o do
+      registro que deu `success=True`.** Diagnóstico (histórico): ler o corpo do 503
+      (`stream desativado` = envs do Stream faltando; `desativado` =
+      PUSH_INTERNAL_SECRET). Até setar as 3 envs no Worker de produção + Save,
+      o conserto por link e o fluxo automático ficam 503.
+    - **CAUSA CONFIRMADA (2026-11-30): corpo do 503 = `stream desativado`.** As
+      3 envs do Stream tinham sido setadas como VARIÁVEL DE TEXTO (plaintext) no
+      painel; o `deploy.yml` roda `wrangler deploy --env production`, que
+      **substitui as vars pelas do `wrangler.jsonc` e apaga as de texto setadas
+      só no painel** — então o deploy do PR #540 limpou as 3 e voltou pro 503.
+      **REGRA: env de runtime no painel do Worker tem que ser SECRET (Encrypt),
+      nunca Variable de texto — Secret sobrevive ao `wrangler deploy`; Variable
+      de texto fora do `wrangler.jsonc` é apagada a cada deploy.** Explica por
+      que `PUSH_INTERNAL_SECRET` (Secret) nunca sumiu. FIX: re-adicionar
+      `CF_STREAM_ACCOUNT_ID`/`CF_STREAM_API_TOKEN`/`CF_STREAM_WEBHOOK_SECRET`
+      como Secret no `queroumacor-next-production` + Save (não pôr token/secret
+      no `wrangler.jsonc`, ficaria em texto no repo).
+    - **CONSERTO POR LINK NO AR (2026-11-30): PR #540 (squash), deploy
+      `success`.** `POST /api/admin/stream-backfill?postId=<uuid>` ingere 1
+      vídeo (fica `pending`) e, chamado de novo, reconcilia pra `ready`; NÃO
+      depende do webhook secret (`processarVideoPronto` consulta o download
+      direto). Serve pra consertar vídeo antigo sob demanda sem rodar o acervo
+      (1 vídeo cabe nos 100 min grátis). Os 100 min são o bônus do plano Pro
+      do domínio; passar disso = armazenamento avulso US$5/1.000 min no painel
+      do Stream (não é upgrade de plano).
+    - **✅ FUNCIONANDO PONTA A PONTA (2026-11-30): os 6 vídeos HEVC do
+      @luisaraujo viraram H.264.** Fluxo real validado em produção pelo
+      usuário: 1ª passada do bloco PowerShell (`?postId=` nos 6) → `ingerido /
+      pending`; depois de 1-2 min, passadas seguintes → `reconciliado /
+      pending` → `ja_pronto / ready`. Com `ready`, o feed serve o `stream_url`
+      (MP4 H.264). **Account ID**: 46ad677e2ae8c15b6eebab39e8da1496. Os 6 UUIDs:
+      4283ee60-…, 2451fecf-…, f9cbdf06-…, 4c0bc1aa-…, 7c5109ac-…, 550d99c2-….
+      FALTA confirmar o playback no Android que falhava (deve tocar de
+      primeira, sem "tentar de novo").
+    - **PLAYBACK AINDA FALHAVA MESMO COM `ready` — A CSP BLOQUEAVA O STREAM
+      (2026-11-30, relato do usuário "antes até abria, agora não abre").** Com
+      o `stream_url` gravado, o feed passou a servir o MP4 do
+      `customer-….cloudflarestream.com`, mas o `media-src` da CSP só liberava
+      `https://*.supabase.co` — então o navegador BLOQUEAVA o MP4 do Stream
+      antes de carregar (pior que o HEVC, que ao menos baixava do Supabase e
+      decodificava no retry num aparelho capaz). FIX: `*.cloudflarestream.com`
+      adicionado ao `media-src` E ao `connect-src` da CSP, nos DOIS lugares que
+      o teste de paridade exige idênticos — `next-app/middleware.ts`
+      (`SECURITY_CSP`, a fonte real) e `_headers` da raiz (relíquia, mas
+      travada por `cspHeadersParidade.test.ts`) — + golden de
+      `middlewareSecurityHeadersParidade.test.ts`. **REGRA: domínio novo de
+      mídia/fetch (Stream, CDN de vídeo) tem que entrar no `media-src`/
+      `connect-src` da CSP do `middleware.ts` E no `_headers`, senão `<video>`
+      é bloqueado em silêncio.** PR a subir + deploy. O mutirão do ACERVO inteiro segue como
+      decisão de custo (passa dos 100 min grátis → armazenamento avulso); o
+      caminho está provado, então é só rodar o backfill por `?limit` quando
+      quiser pagar. **SEGURANÇA: o `PUSH_INTERNAL_SECRET` VAZOU em texto no
+      chat (2026-11-30, o terminal ecoou o valor do `Read-Host`) — o usuário
+      vai ROTACIONAR (trocar no Worker como Secret + `UPDATE app_settings SET
+      value=... WHERE key='push_internal_secret'`, os dois iguais). Até
+      rotacionar, o valor exposto autoriza stream-backfill/sweep-pending/
+      oportunidades (rate-limited). Não repetir o valor.**
 
 - **MURAIS (VIDA DE SÍNDICO): LEITURA 1×/SEMANA (2026-11-29, pedido do
   usuário: "de 2 em 2 dias para 1 vez por semana"). SQL
