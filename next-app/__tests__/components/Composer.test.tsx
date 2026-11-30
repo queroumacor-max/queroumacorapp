@@ -40,6 +40,13 @@ vi.mock('@/lib/hooks/useAutosave', () => ({
   useAutosave: () => ({ clear: vi.fn(), lastSavedAt: 0 }),
 }));
 
+// Detector de HEVC: a lógica real de bytes é coberta em detectHevc.test (node).
+// Aqui só a fiação detector→banner, então o resultado é controlável.
+const hev = vi.hoisted(() => ({ value: false }));
+vi.mock('@/lib/utils/detectHevc', () => ({
+  isLikelyHevcVideo: () => Promise.resolve(hev.value),
+}));
+
 import { Composer } from '@/app/publicar/Composer';
 
 /** Anexa uma foto ao composer (mídia é obrigatória pra publicar). */
@@ -252,5 +259,49 @@ describe('Composer — publicação em segundo plano (04/11/2026)', () => {
     } finally {
       delete (mockAuth as Record<string, unknown>).emailVerified;
     }
+  });
+});
+
+// --- Aviso de HEVC (2026-11-30) -------------------------------------------
+// Vídeo de iPhone (H.265) não toca no Android. O Composer detecta pelo arquivo
+// e mostra um aviso (não bloqueia). Lock da fiação detector→banner.
+function mp4Box(type: string, payload: number[]): number[] {
+  const size = 8 + payload.length;
+  return [
+    (size >>> 24) & 255, (size >>> 16) & 255, (size >>> 8) & 255, size & 255,
+    ...[...type].map((c) => c.charCodeAt(0)),
+    ...payload,
+  ];
+}
+function asciiBytes(s: string): number[] {
+  return [...s].map((c) => c.charCodeAt(0));
+}
+function attachVideo(bytes: number[]) {
+  const input = document.querySelector('input[type="file"]') as HTMLInputElement;
+  const file = new File([new Uint8Array(bytes)], 'v.mp4', { type: 'video/mp4' });
+  Object.defineProperty(input, 'files', { value: [file], configurable: true });
+  fireEvent.change(input);
+}
+
+describe('Composer — aviso de HEVC', () => {
+  it('mostra o aviso quando o detector diz que o vídeo é HEVC', async () => {
+    hev.value = true;
+    render(<Composer />);
+    const bytes = [...mp4Box('ftyp', asciiBytes('isom')), ...mp4Box('moov', asciiBytes('stsd'))];
+    await act(async () => {
+      attachVideo(bytes);
+    });
+    expect(await screen.findByTestId('aviso-hevc')).toBeTruthy();
+  });
+
+  it('NÃO mostra o aviso quando o vídeo é H.264', async () => {
+    hev.value = false;
+    render(<Composer />);
+    const bytes = [...mp4Box('ftyp', asciiBytes('isom')), ...mp4Box('moov', asciiBytes('stsd'))];
+    await act(async () => {
+      attachVideo(bytes);
+    });
+    await act(async () => { await new Promise((r) => setTimeout(r, 30)); });
+    expect(screen.queryByTestId('aviso-hevc')).toBeNull();
   });
 });

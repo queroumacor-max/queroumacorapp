@@ -40,6 +40,28 @@
   grátis sem código: pedir ao Luís pra gravar em "Mais compatível" (iPhone
   → Ajustes → Câmera → Formatos → Mais compatível = H.264) — não conserta
   vídeo já postado nem outros usuários de iPhone.
+  - **DECISÃO DO USUÁRIO (2026-11-30): "grátis agora + eu levanto o custo do
+    pago".** STOPGAP GRÁTIS FEITO: `lib/utils/detectHevc.ts`
+    (`isLikelyHevcVideo` — caminha os boxes ISO-BMFF, acha o `moov` no começo
+    OU no fim, procura fourcc hvc1/hev1/hvcC/dvh1/dvhe; advisory, nunca lança/
+    bloqueia) + aviso amarelo no `Composer` ("pode não tocar no Android, grave
+    em Mais compatível", `data-testid=aviso-hevc`, não bloqueia publicar).
+    Testes: `__tests__/utils/detectHevc.test.ts` (7, node, bytes sintéticos) +
+    2 no `Composer.test.tsx` (fiação detector→banner, detector mockado — o
+    `Blob.slice().arrayBuffer()` do jsdom não lê os bytes, por isso o byte-
+    logic é testado só em node). **PENDENTE: deploy (PR a subir).**
+  - **PESQUISA DE PREÇO DO PAGO (2026-11-30) — pra o usuário decidir:**
+    - **Cloudflare Media Transformations NÃO serve** pra este problema: a doc
+      exige que o INPUT já seja MP4 **H.264** ("input video should be an MP4
+      with H.264"); ele não transcoda HEVC. É pra recortar/redimensionar
+      H.264, não pra consertar vídeo de iPhone. Descartado.
+    - **Cloudflare Stream (o caminho pago que funciona):** aceita HEVC e
+      transcoda pra H.264 + adaptativo. **$5 / 1.000 min ARMAZENADOS por mês**
+      + **$1 / 1.000 min ENTREGUES**; ingest e encoding são GRÁTIS, sem taxa
+      de banda. Ex. ordem de grandeza: 500 vídeos de 1 min armazenados ≈
+      US$2,50/mês de storage + entrega conforme audiência. Precisa ativar
+      Stream na conta Cloudflare + integração (subir vídeo pro Stream no
+      upload, guardar o UID, player HLS). Decisão de custo = do usuário.
 
 - **MURAIS (VIDA DE SÍNDICO): LEITURA 1×/SEMANA (2026-11-29, pedido do
   usuário: "de 2 em 2 dias para 1 vez por semana"). SQL
