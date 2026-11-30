@@ -13,7 +13,18 @@ vi.mock('../../lib/api/security', async () => {
     getSupabaseUrl: () => 'https://proj.supabase.co',
   };
 });
-vi.mock('../../lib/api/env', () => ({ getRuntimeEnv: () => 'gemini-key' }));
+const iniciarStreamParaPost = vi.fn().mockResolvedValue(true);
+vi.mock('../../lib/api/_services/stream', () => ({
+  iniciarStreamParaPost: (a: unknown) => iniciarStreamParaPost(a),
+}));
+vi.mock('../../lib/api/env', () => ({
+  getRuntimeEnv: () => 'gemini-key',
+  // Executa o trabalho de fundo na hora (determinístico no teste), mas nunca
+  // deixa a falha dele estourar — espelha o contrato do runAfterResponse real.
+  runAfterResponse: (p: Promise<unknown>) => {
+    void Promise.resolve(p).catch(() => {});
+  },
+}));
 const checkHashBlocklist = vi.fn();
 const enqueueMediaReview = vi.fn();
 vi.mock('../../lib/api/mediaHash', () => ({
@@ -276,6 +287,13 @@ describe('approvePost', () => {
     const out = await approvePost({ userId: 'u1', postId: 'p1' });
     expect(out).toEqual({ status: 'approved', revisao: true, video: true });
     expect(rpc[0]).toMatchObject({ p_new_media_url: COPIA(0, 'v.mp4') });
+    // O Stream é disparado sobre a CÓPIA aprovada, mas FORA do caminho da
+    // resposta (runAfterResponse). Se voltar a ser awaitado aqui, os ~40s de
+    // chamadas ao Cloudflare estouram o teto de 45s do cliente e o vídeo
+    // recém-publicado é apagado (regressão de 2026-11-30, dois pintores).
+    expect(iniciarStreamParaPost).toHaveBeenCalledWith(
+      expect.objectContaining({ postId: 'p1', sourceUrl: COPIA(0, 'v.mp4') }),
+    );
   });
 });
 

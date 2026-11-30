@@ -29,7 +29,7 @@
 //     nunca DELETE automático — docs/CSAM_POLICY.md).
 
 import { ServiceError, getServiceKey, getSupabaseUrl } from '../security';
-import { getRuntimeEnv } from '../env';
+import { getRuntimeEnv, runAfterResponse } from '../env';
 import { hashMedia, checkHashBlocklist, enqueueMediaReview } from '../mediaHash';
 import { moderateContent } from './moderate';
 import { moderateVideoPost } from './moderate-video';
@@ -413,13 +413,19 @@ export async function approvePost(args: {
     // Stream (2026-11-30): vídeo de iPhone grava em HEVC, que a WebView do
     // Android não decodifica. Se o Stream estiver ligado, manda transcodar
     // pra H.264 (o feed passa a servir o stream_url quando ficar pronto).
-    // Best-effort: desligado = no-op instantâneo; falha nunca derruba a
-    // aprovação (o vídeo já está aprovado e no ar via media_url).
-    try {
-      await iniciarStreamParaPost({ postId, sourceUrl: novaMediaUrl, nome: postId });
-    } catch {
-      /* best-effort */
-    }
+    //
+    // DEPOIS DA RESPOSTA (runAfterResponse → ctx.waitUntil): o vídeo já está
+    // aprovado e no ar via media_url nesta linha. As chamadas ao Cloudflare
+    // (copy + downloads, até ~40s somadas) NÃO podem ficar no caminho da
+    // resposta — elas empurravam o tempo total além do teto de 45s do cliente
+    // (`APROVACAO_TIMEOUT_MS`), que então ABORTAVA e o publish APAGAVA o vídeo
+    // recém-publicado. Dois pintores não conseguiram postar vídeo na manhã
+    // seguinte a ligar o Stream em produção (2026-11-30) — o try/catch pegava
+    // erro, mas não lentidão. `iniciarStreamParaPost` nunca lança e
+    // `runAfterResponse` também engole falha, então a ingestão é best-effort
+    // em segundo plano; o que escapar o mutirão (`/api/admin/stream-backfill`)
+    // reconcilia depois.
+    runAfterResponse(iniciarStreamParaPost({ postId, sourceUrl: novaMediaUrl, nome: postId }));
     return { status: 'approved', revisao: out.status === 'pending', video: true };
   }
 
