@@ -19,7 +19,7 @@ import Link from 'next/link';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '@/components/AuthProvider';
 import { showToast } from '@/lib/toast';
-import { BILLING_PRODUCTS, FREE_QUOTES, FREE_OBRAS, creditos, situacaoDoPlano, textoCreditos } from '@/lib/billingBalance';
+import { BILLING_PRODUCTS, FREE_QUOTES, FREE_OBRAS, creditos, ehAssinatura, situacaoDoPlano, textoCreditos } from '@/lib/billingBalance';
 import { PAYWALL_EVENT, type MotivoPaywall } from '@/lib/paywallEvents';
 import {
   carregarProdutos,
@@ -52,10 +52,22 @@ const ROTULO: Record<string, { nome: string; detalhe: string }> = {
   [BILLING_PRODUCTS.quote1]: { nome: '1 pacote', detalhe: 'Vale 1 orçamento ou 1 obra.' },
   [BILLING_PRODUCTS.quotePack40]: { nome: '40 pacotes', detalhe: '40 orçamentos ou obras, como preferir. Não vencem.' },
   [BILLING_PRODUCTS.pro]: { nome: 'Ilimitado (PRO)', detalhe: 'Orçamentos, obras e todas as ferramentas com IA sem limite. Renova por mês; cancele quando quiser.' },
+  [BILLING_PRODUCTS.proYearly]: { nome: 'Ilimitado anual (PRO)', detalhe: 'Tudo do PRO por um ano inteiro, com desconto. Renova por ano; cancele quando quiser.' },
 };
 
-/** Mesma ordem em qualquer motivo: 1 pacote, 40 pacotes, ilimitado. */
-const ORDEM: string[] = [BILLING_PRODUCTS.quote1, BILLING_PRODUCTS.quotePack40, BILLING_PRODUCTS.pro];
+/** Sufixo do preço por produto (a loja já manda o valor do período). */
+const SUFIXO_PRECO: Record<string, string> = {
+  [BILLING_PRODUCTS.pro]: '/mês',
+  [BILLING_PRODUCTS.proYearly]: '/ano',
+};
+
+/** Mesma ordem em qualquer motivo: 1 pacote, 40 pacotes, PRO mensal, PRO anual. */
+const ORDEM: string[] = [
+  BILLING_PRODUCTS.quote1,
+  BILLING_PRODUCTS.quotePack40,
+  BILLING_PRODUCTS.pro,
+  BILLING_PRODUCTS.proYearly,
+];
 
 export function PaywallHost() {
   const [motivo, setMotivo] = useState<MotivoPaywall | null>(null);
@@ -213,7 +225,7 @@ function PaywallSheet({ motivo, fechar }: { motivo: MotivoPaywall; fechar: () =>
           <div className="mt-4 flex flex-col gap-3">
             {lista.map((p) => {
               const r = ROTULO[p.id] || { nome: p.produto.title, detalhe: p.produto.description };
-              const destaque = p.id === BILLING_PRODUCTS.pro;
+              const destaque = ehAssinatura(p.id);
               return (
                 <button
                   key={p.produto.identifier}
@@ -230,7 +242,7 @@ function PaywallSheet({ motivo, fechar }: { motivo: MotivoPaywall; fechar: () =>
                   <div className="flex items-center justify-between gap-3">
                     <span className="font-bold min-w-0">{destaque ? '⚡ ' : ''}{r.nome}</span>
                     <span className="shrink-0 font-extrabold" style={{ color: 'var(--color-p1)' }}>
-                      {p.preco}{destaque ? '/mês' : ''}
+                      {p.preco}{SUFIXO_PRECO[p.id] ?? ''}
                     </span>
                   </div>
                   <p className="mt-1 text-xs" style={{ color: 'var(--color-ink2)' }}>{r.detalhe}</p>

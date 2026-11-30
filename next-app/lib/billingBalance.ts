@@ -37,6 +37,11 @@ export const BILLING_PRODUCTS = {
   quotePack40: 'quote_pack_40',
   obra1: 'obra_1',
   pro: 'quotes_unlimited',
+  // PRO anual (2026-11-30, pedido do usuário). Assinatura própria; o servidor
+  // já aplica qualquer assinatura pela data de validade (set_pro_subscription
+  // escolhe a de validade mais longa), então o anual é só mais um produto —
+  // sem SQL. No Google volta como "quotes_unlimited_yearly:<plano base>".
+  proYearly: 'quotes_unlimited_yearly',
 } as const;
 
 export type UsageKind = 'quote' | 'obra';
@@ -52,8 +57,15 @@ export function creditosDoProduto(productId: string): { kind: UsageKind; n: numb
   return CREDITOS_POR_PRODUTO[productId] ?? null;
 }
 
+/** Assinatura PRO (mensal ou anual). No Google vem como `<id>:<plano base>`. */
 export function ehAssinatura(productId: string): boolean {
-  return productId === BILLING_PRODUCTS.pro;
+  const p = String(productId || '');
+  return (
+    p === BILLING_PRODUCTS.pro ||
+    p.startsWith(`${BILLING_PRODUCTS.pro}:`) ||
+    p === BILLING_PRODUCTS.proYearly ||
+    p.startsWith(`${BILLING_PRODUCTS.proYearly}:`)
+  );
 }
 
 export interface BillingBalance {
