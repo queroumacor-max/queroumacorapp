@@ -405,14 +405,18 @@ export interface BackfillResult {
  * Mutirão: (1) ingere vídeos já postados que ainda não têm stream_uid;
  * (2) reconcilia os que estão `pending` (promove a `ready` quando o MP4 fica
  * pronto). Processa no máximo `limite` de cada, em série (sem rajada).
+ * `userId` (opcional) limita TUDO a um pintor só — pra consertar o acervo de
+ * um usuário específico (ex.: o Luís) sem transcodar o acervo inteiro.
  */
-export async function backfillStream(limite = 10): Promise<BackfillResult> {
+export async function backfillStream(limite = 10, userId?: string): Promise<BackfillResult> {
   const out: BackfillResult = { ingeridos: 0, reconciliados: 0, prontos: 0, restamPendentes: 0 };
   if (!isStreamEnabled()) return out;
 
+  const filtroUser = userId ? `&user_id=eq.${encodeURIComponent(userId)}` : '';
+
   // (1) Ingerir: vídeos aprovados, não apagados, sem stream_uid.
   const novos = await selectPosts(
-    `select=id,media_url&media_type=eq.video&stream_uid=is.null&deleted_at=is.null&status=eq.approved&media_url=not.is.null&order=created_at.desc&limit=${limite}`,
+    `select=id,media_url&media_type=eq.video&stream_uid=is.null&deleted_at=is.null&status=eq.approved&media_url=not.is.null${filtroUser}&order=created_at.desc&limit=${limite}`,
   );
   for (const p of novos) {
     const id = typeof p.id === 'string' ? p.id : null;
@@ -424,7 +428,7 @@ export async function backfillStream(limite = 10): Promise<BackfillResult> {
 
   // (2) Reconciliar os pendentes.
   const pendentes = await selectPosts(
-    `select=stream_uid&stream_status=eq.pending&stream_uid=not.is.null&limit=${limite}`,
+    `select=stream_uid&stream_status=eq.pending&stream_uid=not.is.null${filtroUser}&limit=${limite}`,
   );
   for (const p of pendentes) {
     const uid = typeof p.stream_uid === 'string' ? p.stream_uid : null;

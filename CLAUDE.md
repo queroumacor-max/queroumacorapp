@@ -176,6 +176,25 @@
       value=... WHERE key='push_internal_secret'`, os dois iguais). Até
       rotacionar, o valor exposto autoriza stream-backfill/sweep-pending/
       oportunidades (rate-limited). Não repetir o valor.**
+    - **CSP CONFIRMADA NO AR + DIAGNÓSTICO FECHOU (2026-11-30, noite):** os 6
+      vídeos ficaram `ready` com `stream_url` do `customer-jhefuf1eduyggkph.
+      cloudflarestream.com`, e o MP4 (`/<uid>/downloads/default.mp4`) BAIXA/TOCA
+      no Chrome do celular (público, H.264 — o `Content-Disposition: attachment`
+      faz o Chrome baixar, mas o `<video>` ignora e toca). CSP nova confirmada
+      em `origin/main` (middleware tem cloudflarestream, #541 deploy `success`).
+      **O `<video>` do feed NÃO tem `crossOrigin`, então não é CORS.** Causa dos
+      vídeos que o usuário via falhando: **eram HEVC ainda não transcodados**,
+      não os 6. O Luís tem **21 vídeos**; só 6 `ready`, **15 ainda `—`** (HEVC).
+      Vídeo novo conserta sozinho (webhook no approve); o backlog é só o já
+      postado. O problema é de TODO iPhone, não só do Luís.
+    - **DECISÃO DO USUÁRIO (2026-11-30): consertar SÓ o Luís agora** ("só o
+      Luís que tá acontecendo"). Backfill ganhou filtro `?userId=<uuid>` (PR a
+      subir): `backfillStream(limite, userId?)` filtra ingest E reconcile por
+      `user_id`; a rota valida formato UUID (senão roda geral). Assim conserta
+      o acervo de um pintor sem transcodar o de todos (poupa os 100 min
+      grátis). `user_id` do Luís sai de `select user_id from posts where
+      id='<um post dele>'`. Rodar `?userId=<luis>&limit=25` repetido até
+      `ingeridos`/`restamPendentes` zerarem.
 
 - **MURAIS (VIDA DE SÍNDICO): LEITURA 1×/SEMANA (2026-11-29, pedido do
   usuário: "de 2 em 2 dias para 1 vez por semana"). SQL
