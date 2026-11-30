@@ -144,6 +144,23 @@
       (1 vídeo cabe nos 100 min grátis). Os 100 min são o bônus do plano Pro
       do domínio; passar disso = armazenamento avulso US$5/1.000 min no painel
       do Stream (não é upgrade de plano).
+    - **✅ FUNCIONANDO PONTA A PONTA (2026-11-30): os 6 vídeos HEVC do
+      @luisaraujo viraram H.264.** Fluxo real validado em produção pelo
+      usuário: 1ª passada do bloco PowerShell (`?postId=` nos 6) → `ingerido /
+      pending`; depois de 1-2 min, passadas seguintes → `reconciliado /
+      pending` → `ja_pronto / ready`. Com `ready`, o feed serve o `stream_url`
+      (MP4 H.264). **Account ID**: 46ad677e2ae8c15b6eebab39e8da1496. Os 6 UUIDs:
+      4283ee60-…, 2451fecf-…, f9cbdf06-…, 4c0bc1aa-…, 7c5109ac-…, 550d99c2-….
+      FALTA confirmar o playback no Android que falhava (deve tocar de
+      primeira, sem "tentar de novo"). O mutirão do ACERVO inteiro segue como
+      decisão de custo (passa dos 100 min grátis → armazenamento avulso); o
+      caminho está provado, então é só rodar o backfill por `?limit` quando
+      quiser pagar. **SEGURANÇA: o `PUSH_INTERNAL_SECRET` VAZOU em texto no
+      chat (2026-11-30, o terminal ecoou o valor do `Read-Host`) — o usuário
+      vai ROTACIONAR (trocar no Worker como Secret + `UPDATE app_settings SET
+      value=... WHERE key='push_internal_secret'`, os dois iguais). Até
+      rotacionar, o valor exposto autoriza stream-backfill/sweep-pending/
+      oportunidades (rate-limited). Não repetir o valor.**
 
 - **MURAIS (VIDA DE SÍNDICO): LEITURA 1×/SEMANA (2026-11-29, pedido do
   usuário: "de 2 em 2 dias para 1 vez por semana"). SQL
