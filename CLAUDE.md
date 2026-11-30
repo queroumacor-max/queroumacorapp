@@ -99,8 +99,10 @@
       inteiro.** FALTA (passos do `docs/STREAM_SETUP.md`): (3) setar
       `CF_STREAM_ACCOUNT_ID` + `CF_STREAM_API_TOKEN` no Worker de produção;
       (4) registrar webhook → pegar `CF_STREAM_WEBHOOK_SECRET`; (5) WAF skip
-      `/api/stream/webhook`; (6) rodar `migrations/2026-11-30-posts-stream.sql`.
-      Depois: validar 1 vídeo ponta a ponta; só então o mutirão.
+      `/api/stream/webhook`. **(6) SQL JÁ RODADO E CONFERIDO (2026-11-30,
+      projeto certo "queroumacor@gmail.com's Project", 3 colunas ok=true). Não
+      pedir pra rodar de novo.** Faltam só (3) as envs, (4) webhook+secret,
+      (5) WAF skip. Depois: validar 1 vídeo ponta a ponta; só então o mutirão.
 
 - **MURAIS (VIDA DE SÍNDICO): LEITURA 1×/SEMANA (2026-11-29, pedido do
   usuário: "de 2 em 2 dias para 1 vez por semana"). SQL
