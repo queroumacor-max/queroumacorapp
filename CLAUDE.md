@@ -85,6 +85,22 @@
     busca, NÃO contra a conta real** (o ambiente não alcança a Cloudflare) —
     validar o 1º vídeo ponta a ponta ao ligar. **Media Transformations foi
     DESCARTADO**: exige input já em H.264, não transcoda HEVC.
+    - **ATIVAÇÃO EM ANDAMENTO (2026-11-30, feita pelo Claude no Chrome / Jackson):**
+      Stream ATIVO na conta. **Account ID `46ad677e2ae8c15b6eebab39e8da1496`**;
+      customer subdomain `customer-jhefuf1eduyggkph.cloudflarestream.com` (o
+      código deriva a URL do MP4 da resposta da API, não precisa hardcodar).
+      Token `queroumacor-stream-edit` (Account→Stream:Edit, sem expiração)
+      criado; **o Jackson copiou, NÃO foi compartilhado no chat** (fica no
+      painel). **ALERTA DE CUSTO: o plano mostra teto de 100 MINUTOS
+      ARMAZENADOS (0 usados).** Isso é pouco — o mutirão do acervo
+      provavelmente estoura, E todo vídeo novo aprovado passa a consumir esse
+      teto (o `approvePost` ingere automático quando as envs estiverem
+      setadas). **Confirmar/subir o plano do Stream ANTES de rodar o mutirão
+      inteiro.** FALTA (passos do `docs/STREAM_SETUP.md`): (3) setar
+      `CF_STREAM_ACCOUNT_ID` + `CF_STREAM_API_TOKEN` no Worker de produção;
+      (4) registrar webhook → pegar `CF_STREAM_WEBHOOK_SECRET`; (5) WAF skip
+      `/api/stream/webhook`; (6) rodar `migrations/2026-11-30-posts-stream.sql`.
+      Depois: validar 1 vídeo ponta a ponta; só então o mutirão.
 
 - **MURAIS (VIDA DE SÍNDICO): LEITURA 1×/SEMANA (2026-11-29, pedido do
   usuário: "de 2 em 2 dias para 1 vez por semana"). SQL
