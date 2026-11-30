@@ -70,6 +70,15 @@ export function PostMedia({ url, mediaType, mediaWidth, mediaHeight, aspectRatio
   // ▶ aparecia no vídeo entrando na tela até o observer decidir tocar.
   // 'parado' fica só pra quem a PESSOA pausou.
   const [fase, setFase] = useState<'fora' | 'parado' | 'carregando' | 'tocando' | 'bloqueado'>('fora');
+  // videoErro: erro REAL de mídia (v.error) — codec não suportado (HEVC de
+  // iPhone → code 4), decode (3) ou rede (2). Antes o onError só registrava
+  // no /admin/errors e DEIXAVA O SPINNER girando pra sempre; agora troca por
+  // "vídeo indisponível". Spinner eterno nunca é verdade.
+  const [videoErro, setVideoErro] = useState(false);
+  // jaTocou: o vídeo chegou a emitir `playing` alguma vez? Serve pro timeout
+  // longo (abaixo) não trocar o spinner por ▶ num vídeo que JÁ está tocando e
+  // só deu um stall de buffer no meio.
+  const jaTocouRef = useRef(false);
   // imgError: idem Avatar — fallback gracioso se a img der erro 403/404 em
   // vez de mostrar o ícone de imagem quebrada do browser.
   const [imgError, setImgError] = useState(false);
@@ -101,6 +110,10 @@ export function PostMedia({ url, mediaType, mediaWidth, mediaHeight, aspectRatio
     if (!isVideo) return;
     const el = videoRef.current;
     if (!el) return;
+    // Troca de post/url: zera o que é por-vídeo pra não herdar o estado do
+    // vídeo anterior (o componente às vezes é reaproveitado pela mesma key).
+    jaTocouRef.current = false;
+    setVideoErro(false);
     // Sem observer (navegador muito antigo) não há autoplay; tocar no vídeo
     // continua dando play pelo onClick.
     if (typeof IntersectionObserver === 'undefined') return;
@@ -124,6 +137,17 @@ export function PostMedia({ url, mediaType, mediaWidth, mediaHeight, aspectRatio
             window.setTimeout(() => {
               if (el.paused) setFase((f) => (f === 'carregando' ? 'bloqueado' : f));
             }, 4000);
+            // Rede de segurança 2: WebView que ACEITA o play() mas nunca
+            // consegue começar (MP4 com `moov` no fim → baixa o arquivo
+            // inteiro antes do 1º quadro; ou decode que falha calado) deixava
+            // o spinner girando pra sempre com `paused=false`, então o timeout
+            // de 4s acima nunca pegava. Se depois de 12s o vídeo NUNCA emitiu
+            // `playing`, troca o spinner pelo ▶ — dá uma ação à pessoa em vez
+            // de mentir que está carregando. Não troca um vídeo que já tocou e
+            // só deu stall (jaTocouRef).
+            window.setTimeout(() => {
+              if (!jaTocouRef.current) setFase((f) => (f === 'carregando' ? 'bloqueado' : f));
+            }, 12000);
           } else {
             // 'fora' antes do pause: o evento `pause` chega depois e o
             // onPause respeita o 'fora' (não foi a pessoa que pausou).
@@ -186,7 +210,11 @@ export function PostMedia({ url, mediaType, mediaWidth, mediaHeight, aspectRatio
               if (v.currentTime === 0) v.currentTime = 0.001;
             } catch { /* seek indisponível — segue sem poster */ }
           }}
-          onPlaying={() => setFase('tocando')}
+          onPlaying={() => {
+            jaTocouRef.current = true;
+            setVideoErro(false);
+            setFase('tocando');
+          }}
           onWaiting={(e) => {
             if (!e.currentTarget.paused) setFase('carregando');
           }}
@@ -199,6 +227,7 @@ export function PostMedia({ url, mediaType, mediaWidth, mediaHeight, aspectRatio
             const v = e.currentTarget;
             const err = v.error;
             if (err) {
+              setVideoErro(true);
               reportFailure('video-fail', new Error(`media error code ${err.code}`), {
                 ctx: url.slice(0, 200),
               });
@@ -216,14 +245,42 @@ export function PostMedia({ url, mediaType, mediaWidth, mediaHeight, aspectRatio
           }}
           className="w-full h-full object-cover block cursor-pointer"
         />
-        {fase === 'carregando' && (
+        {fase === 'carregando' && !videoErro && (
           <span
             role="status"
             aria-label="Carregando vídeo"
             className="video-carregando absolute inset-0 m-auto w-10 h-10 rounded-full pointer-events-none"
           />
         )}
-        {(fase === 'parado' || fase === 'bloqueado') && (
+        {videoErro && (
+          // Erro real de mídia (codec/decode/rede): nunca deixar o spinner
+          // girando. Mostra o motivo e um "tentar de novo" que recarrega.
+          <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 text-white text-center px-4 pointer-events-none">
+            <span className="text-sm opacity-90">Não foi possível tocar este vídeo</span>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                const v = videoRef.current;
+                if (!v) return;
+                setVideoErro(false);
+                jaTocouRef.current = false;
+                setFase('carregando');
+                try {
+                  v.load();
+                  const p = v.play();
+                  if (p) p.catch(() => setFase('bloqueado'));
+                } catch {
+                  setFase('bloqueado');
+                }
+              }}
+              className="pointer-events-auto rounded-full border border-white/70 bg-black/45 px-4 py-1.5 text-sm cursor-pointer"
+            >
+              Tentar de novo
+            </button>
+          </div>
+        )}
+        {!videoErro && (fase === 'parado' || fase === 'bloqueado') && (
           // Overlay ▶ enquanto o vídeo está parado: no wrapper o autoplay é
           // bloqueado, e este toque É um gesto — o play sai na hora. Nos
           // browsers em que o autoplay funciona, o `playing` esconde o botão.

@@ -1,5 +1,47 @@
 # Estado do projeto / convenções (não perguntar de novo)
 
+- **VÍDEO DO FEED TRAVA NO SPINNER E NÃO INICIA (2026-11-29, relato do
+  usuário: "alguns vídeos do @luisaraujo ficam assim, outros normais" —
+  print com quadro preto + spinner). SEM SQL.** Causa provável (não
+  confirmada qual): (1) MP4 com `moov` no FIM do arquivo (gravação de
+  celular sem faststart → a WebView baixa o arquivo quase inteiro antes do
+  1º quadro, no 4G trava) OU (2) HEVC/H.265 (iPhone grava assim por padrão)
+  que a WebView Android não decodifica, às vezes SEM estourar `onError`.
+  Os dois dão "uns tocam, outros não". **FIX DE TELA APLICADO (não conserta
+  o vídeo, só para de mentir):** `PostMedia.tsx` — (a) `onError` com
+  `v.error` agora mostra "Não foi possível tocar este vídeo" + "Tentar de
+  novo" em vez de deixar o spinner eterno; (b) timeout de 12s: se o vídeo
+  NUNCA emitiu `playing` (`jaTocouRef`), troca o spinner pelo ▶ (dá uma ação
+  à pessoa); o timeout de 4s antigo só pegava `paused=true` e buffering
+  deixa `paused=false`, por isso não pegava. tsc + 8 testes de
+  `perfAvatarVideo.test.tsx` verdes. **FIX DE RAIZ EM ABERTO (decisão do
+  usuário):** pra TODO vídeo de celular tocar precisa de transcode no
+  upload. Se a causa for HEVC (Luís no iPhone) → re-encode pra H.264
+  (Cloudflare Stream pago, ou ffmpeg); se for `moov` no fim (Android) →
+  faststart no upload (remux client-side com mp4box.js, grátis, só Android).
+  Diagnóstico barato: **Luís grava em iPhone ou Android?** + o `media error
+  code` no `/admin/errors` filtro `video-fail` (code 4 = HEVC; code 2 =
+  rede/`moov`). **FIX DE TELA NO AR: PR #537 (squash), mergeado na `main`
+  2026-11-30; deploy do `deploy.yml` disparado (a pedido do usuário "Sim,
+  dispara").** Aparelho/causa raiz: usuário respondeu "não sei / os dois" —
+  falta o link de um vídeo do Luís pra eu inspecionar o container (HEVC ×
+  moov) OU partir pro Cloudflare Stream, que conserta os dois casos.
+
+- **MURAIS (VIDA DE SÍNDICO): LEITURA 1×/SEMANA (2026-11-29, pedido do
+  usuário: "de 2 em 2 dias para 1 vez por semana"). SQL
+  `migrations/2026-11-29-oportunidades-cron-semanal.sql` — PASSADO NO CHAT,
+  usuário disse "rodei" (29/11); AINDA FALTAM as 2 linhas da conferência
+  (`ok=true` nas duas) — não dar como confirmado sem elas, pedir antes de
+  afirmar.** O cron
+  `oportunidades-varredura` segue de 15 em 15 min (`7,22,37,52 * * * *`); a
+  mudança é só na função `run_oportunidades_varredura_alternada()`: `d % 2`
+  → `d % 7` (libera a cada 7 dias a partir de 12/11/2026) e o horário gira
+  por SEMANA (`(d/7) % 4` entre 9h/14h/11h/16h BRT, janela de 3 h). 12
+  disparos × 12 murais = 144 ≥ ~120 ativos, cobre todos numa janela. Nome
+  da função mantido ("alternada") pra não reescrever o agendamento.
+  **PENDENTE (opcional): o texto da caixa no portal ainda diz "2 dias"**
+  (v=20261111d) — só muda ao recompilar o `app.js`/SRI; não mexido.
+
 - **CONFORMIDADE: BANNER DE COOKIES (#1) + LOGS DE ACESSO (#3 Marco Civil)
   (2026-11-29, pedido do usuário "faça os dois", do checklist de
   conformidade dos prints).**
