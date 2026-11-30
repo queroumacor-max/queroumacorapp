@@ -152,7 +152,22 @@
       (MP4 H.264). **Account ID**: 46ad677e2ae8c15b6eebab39e8da1496. Os 6 UUIDs:
       4283ee60-…, 2451fecf-…, f9cbdf06-…, 4c0bc1aa-…, 7c5109ac-…, 550d99c2-….
       FALTA confirmar o playback no Android que falhava (deve tocar de
-      primeira, sem "tentar de novo"). O mutirão do ACERVO inteiro segue como
+      primeira, sem "tentar de novo").
+    - **PLAYBACK AINDA FALHAVA MESMO COM `ready` — A CSP BLOQUEAVA O STREAM
+      (2026-11-30, relato do usuário "antes até abria, agora não abre").** Com
+      o `stream_url` gravado, o feed passou a servir o MP4 do
+      `customer-….cloudflarestream.com`, mas o `media-src` da CSP só liberava
+      `https://*.supabase.co` — então o navegador BLOQUEAVA o MP4 do Stream
+      antes de carregar (pior que o HEVC, que ao menos baixava do Supabase e
+      decodificava no retry num aparelho capaz). FIX: `*.cloudflarestream.com`
+      adicionado ao `media-src` E ao `connect-src` da CSP, nos DOIS lugares que
+      o teste de paridade exige idênticos — `next-app/middleware.ts`
+      (`SECURITY_CSP`, a fonte real) e `_headers` da raiz (relíquia, mas
+      travada por `cspHeadersParidade.test.ts`) — + golden de
+      `middlewareSecurityHeadersParidade.test.ts`. **REGRA: domínio novo de
+      mídia/fetch (Stream, CDN de vídeo) tem que entrar no `media-src`/
+      `connect-src` da CSP do `middleware.ts` E no `_headers`, senão `<video>`
+      é bloqueado em silêncio.** PR a subir + deploy. O mutirão do ACERVO inteiro segue como
       decisão de custo (passa dos 100 min grátis → armazenamento avulso); o
       caminho está provado, então é só rodar o backfill por `?limit` quando
       quiser pagar. **SEGURANÇA: o `PUSH_INTERNAL_SECRET` VAZOU em texto no
