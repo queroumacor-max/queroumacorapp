@@ -119,6 +119,18 @@
       (`stream desativado` = envs do Stream faltando; `desativado` =
       PUSH_INTERNAL_SECRET). Até setar as 3 envs no Worker de produção + Save,
       o conserto por link e o fluxo automático ficam 503.
+    - **CAUSA CONFIRMADA (2026-11-30): corpo do 503 = `stream desativado`.** As
+      3 envs do Stream tinham sido setadas como VARIÁVEL DE TEXTO (plaintext) no
+      painel; o `deploy.yml` roda `wrangler deploy --env production`, que
+      **substitui as vars pelas do `wrangler.jsonc` e apaga as de texto setadas
+      só no painel** — então o deploy do PR #540 limpou as 3 e voltou pro 503.
+      **REGRA: env de runtime no painel do Worker tem que ser SECRET (Encrypt),
+      nunca Variable de texto — Secret sobrevive ao `wrangler deploy`; Variable
+      de texto fora do `wrangler.jsonc` é apagada a cada deploy.** Explica por
+      que `PUSH_INTERNAL_SECRET` (Secret) nunca sumiu. FIX: re-adicionar
+      `CF_STREAM_ACCOUNT_ID`/`CF_STREAM_API_TOKEN`/`CF_STREAM_WEBHOOK_SECRET`
+      como Secret no `queroumacor-next-production` + Save (não pôr token/secret
+      no `wrangler.jsonc`, ficaria em texto no repo).
     - **CONSERTO POR LINK NO AR (2026-11-30): PR #540 (squash), deploy
       `success`.** `POST /api/admin/stream-backfill?postId=<uuid>` ingere 1
       vídeo (fica `pending`) e, chamado de novo, reconcilia pra `ready`; NÃO
