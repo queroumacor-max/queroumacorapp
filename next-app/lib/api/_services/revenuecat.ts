@@ -25,7 +25,7 @@
 
 import { getRuntimeEnv } from '../env';
 import { getServiceKey, getSupabaseUrl } from '../security';
-import { BILLING_PRODUCTS, CREDITOS_POR_PRODUTO } from '../../billingBalance';
+import { CREDITOS_POR_PRODUTO, ehAssinatura } from '../../billingBalance';
 
 const RC_API = 'https://api.revenuecat.com/v1';
 const TIMEOUT_MS = 10_000;
@@ -35,10 +35,13 @@ export function ehUsuarioValido(id: unknown): id is string {
   return typeof id === 'string' && UUID_RE.test(id);
 }
 
-/** Produto de assinatura? No Google vem como `quotes_unlimited:<plano base>`. */
+/**
+ * Produto de assinatura? (mensal `quotes_unlimited` ou anual
+ * `quotes_unlimited_yearly`; no Google vem como `<id>:<plano base>`).
+ * Fonte única: `ehAssinatura` do billingBalance — app e servidor nunca divergem.
+ */
 export function ehProdutoAssinatura(productId: string): boolean {
-  const p = String(productId || '');
-  return p === BILLING_PRODUCTS.pro || p.startsWith(`${BILLING_PRODUCTS.pro}:`);
+  return ehAssinatura(productId);
 }
 
 export function ehConsumivel(productId: string): boolean {

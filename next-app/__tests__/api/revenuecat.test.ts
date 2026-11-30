@@ -73,8 +73,25 @@ describe('planejarSync — assinatura', () => {
   it('reconhece o id do Google com plano base e ignora outros produtos', () => {
     expect(ehProdutoAssinatura('quotes_unlimited')).toBe(true);
     expect(ehProdutoAssinatura('quotes_unlimited:mensal')).toBe(true);
+    // PRO anual (2026-11-30).
+    expect(ehProdutoAssinatura('quotes_unlimited_yearly')).toBe(true);
+    expect(ehProdutoAssinatura('quotes_unlimited_yearly:anual')).toBe(true);
     expect(ehProdutoAssinatura('quotes_unlimited_x')).toBe(false);
     expect(planejarSync({ subscriptions: { outra: { expires_date: '2027-01-01' } } }, AGORA).assinatura).toBeNull();
+  });
+
+  it('assinatura anual entra no sync e escolhe a validade mais longa', () => {
+    const r = planejarSync(
+      {
+        subscriptions: {
+          'quotes_unlimited:mensal': { expires_date: '2027-01-01T00:00:00Z', store: 'play_store', store_transaction_id: 'GPA.mensal' },
+          quotes_unlimited_yearly: { expires_date: '2027-12-01T00:00:00Z', store: 'play_store', store_transaction_id: 'GPA.anual' },
+        },
+      },
+      AGORA,
+    );
+    expect(r.assinatura?.status).toBe('active');
+    expect(r.assinatura?.until).toBe('2027-12-01T00:00:00.000Z');
   });
 });
 

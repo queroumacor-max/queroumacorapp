@@ -110,6 +110,12 @@ describe('produtos', () => {
     expect(creditosDoProduto('quotes_unlimited')).toBeNull();
     expect(creditosDoProduto('qualquer')).toBeNull();
     expect(ehAssinatura('quotes_unlimited')).toBe(true);
+    expect(ehAssinatura('quotes_unlimited:mensal')).toBe(true);
+    // PRO anual (2026-11-30): assinatura, não dá crédito.
+    expect(ehAssinatura('quotes_unlimited_yearly')).toBe(true);
+    expect(ehAssinatura('quotes_unlimited_yearly:anual')).toBe(true);
+    expect(creditosDoProduto('quotes_unlimited_yearly')).toBeNull();
+    expect(ehAssinatura('quotes_unlimited_x')).toBe(false);
     expect(ehAssinatura('obra_1')).toBe(false);
   });
 

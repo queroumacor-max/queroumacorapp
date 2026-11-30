@@ -10,7 +10,7 @@
 // TABELA, marcado como estimativa — nunca como se fosse o cobrado.
 
 import { buscarTabela, type Linha } from './admin-stats';
-import { BILLING_PRODUCTS } from '../../billingBalance';
+import { BILLING_PRODUCTS, ehAssinatura } from '../../billingBalance';
 
 // Crédito único (2026-10-28): quote_1 = Avulso (1 crédito), quote_pack_40 =
 // Iniciante (40 créditos). obra_1 saiu da tela; compra antiga dele vale 1.
@@ -19,6 +19,7 @@ export const ROTULO_PRODUTO: Record<string, string> = {
   [BILLING_PRODUCTS.quotePack40]: 'Iniciante (40 créditos)',
   [BILLING_PRODUCTS.obra1]: '1 obra extra (antigo)',
   [BILLING_PRODUCTS.pro]: 'PRO ilimitado (mensal)',
+  [BILLING_PRODUCTS.proYearly]: 'PRO ilimitado (anual)',
 };
 
 /**
@@ -31,6 +32,9 @@ export const PRECO_TABELA_BRL: Record<string, number> = {
   [BILLING_PRODUCTS.quotePack40]: 29.9,
   [BILLING_PRODUCTS.obra1]: 2.9,
   [BILLING_PRODUCTS.pro]: 60,
+  // PRO anual: PLACEHOLDER (≈10 meses). Ajustar quando o preço do anual for
+  // definido nas lojas — é só estimativa do portal, quem cobra é a loja.
+  [BILLING_PRODUCTS.proYearly]: 599.9,
 };
 
 export interface PessoaResumo {
@@ -131,7 +135,7 @@ export function montarRelatorioDeCompras(d: DadosCompras, agora: number = Date.n
   const compras: CompraLinha[] = d.eventos.map((e) => {
     const r = raw(e.raw);
     const produto = String(e.product_id || '');
-    const assinatura = produto === BILLING_PRODUCTS.pro;
+    const assinatura = ehAssinatura(produto);
     const cobrado = precoDoRaw(r);
     const tabela = PRECO_TABELA_BRL[produto];
     return {

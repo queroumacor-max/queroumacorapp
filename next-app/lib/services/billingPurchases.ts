@@ -51,6 +51,11 @@ export interface CargaDeProdutos {
 // loja, senão a falta dele (produto desativado) apareceria como problema.
 const IDS_CONSUMIVEIS = [BILLING_PRODUCTS.quote1, BILLING_PRODUCTS.quotePack40];
 const IDS_ASSINATURAS = [BILLING_PRODUCTS.pro];
+// O PRO anual (2026-11-30) é OPCIONAL: pedimos à loja, mas a ausência dele
+// NÃO vira "a loja não devolveu…" — enquanto o produto não existir nas lojas,
+// o card simplesmente não aparece, sem aviso técnico feio pra todo mundo. O
+// card surge sozinho assim que o produto for publicado, sem novo deploy.
+const IDS_ASSINATURAS_OPCIONAIS = [BILLING_PRODUCTS.proYearly];
 
 /**
  * Produtos com o preço vindo da loja. Nunca lança: o que deu errado volta
@@ -65,7 +70,10 @@ export async function carregarProdutos(userId: string): Promise<CargaDeProdutos>
     if (!(await configurePurchases(userId))) {
       problema = 'compras não configuradas (plugin ou chave pública ausente)';
     } else {
-      const r = await getStoreProducts({ consumiveis: IDS_CONSUMIVEIS, assinaturas: IDS_ASSINATURAS });
+      const r = await getStoreProducts({
+        consumiveis: IDS_CONSUMIVEIS,
+        assinaturas: [...IDS_ASSINATURAS, ...IDS_ASSINATURAS_OPCIONAIS],
+      });
       lista = r.products.map((p) => ({
         // No Google a assinatura volta como "quotes_unlimited:<plano base>".
         id: p.identifier.split(':')[0],
@@ -73,6 +81,8 @@ export async function carregarProdutos(userId: string): Promise<CargaDeProdutos>
         produto: p,
       }));
       const vieram = new Set(lista.map((p) => p.id));
+      // Opcionais (anual) ficam FORA do cálculo de "faltando": ausência deles
+      // não é problema a mostrar.
       const faltando = [...IDS_CONSUMIVEIS, ...IDS_ASSINATURAS].filter((id) => !vieram.has(id));
       const partes = [...r.falhas];
       if (faltando.length) partes.push(`a loja não devolveu: ${faltando.join(', ')}`);

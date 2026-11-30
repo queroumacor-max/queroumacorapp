@@ -425,6 +425,32 @@
   "Worker exceeded resource limits" no preview — página não tocada, as
   outras 4 rotas OK; refazer passou). SQL passado no chat.
 
+- **PLANO PRO ANUAL (2026-11-30, pedido do usuário: "pediram uma opcao anual
+  tbm"). CÓDIGO NO AR, SEM SQL.** Produto de assinatura novo
+  `quotes_unlimited_yearly` (ID novo em `BILLING_PRODUCTS.proYearly`). **Não
+  precisou de SQL**: o servidor já aplica QUALQUER assinatura pela data de
+  validade (`set_pro_subscription` + `planejarSync` escolhe a de validade mais
+  longa), então o anual só grava `unlimited_until` ~1 ano à frente; comprar
+  anual por cima do mensal estende. `ehAssinatura` (billingBalance, fonte
+  única) passou a cobrir mensal E anual (com o sufixo `:plano base` do Google);
+  `revenuecat.ehProdutoAssinatura` delega pra ela; `admin-billing` usa
+  `ehAssinatura` em vez de `=== pro`. Paywall: card "Ilimitado anual (PRO)"
+  com sufixo `/ano`, destaque laranja nas duas assinaturas, ordem 1 pacote →
+  40 → mensal → anual.
+  - **O anual é OPCIONAL na carga de produtos**: `IDS_ASSINATURAS_OPCIONAIS`
+    em `billingPurchases.ts` — pedido à loja, mas a ausência dele NÃO entra em
+    `faltando`/`problema` (senão o aviso "a loja não devolveu…" apareceria pra
+    todo mundo enquanto o produto não existe). O card surge sozinho quando o
+    produto for publicado, **sem novo deploy**.
+  - **`PRECO_TABELA_BRL[proYearly]` = R$599,90 é PLACEHOLDER** (≈10 meses).
+    Ajustar quando o preço real do anual for definido nas lojas.
+  - **FALTA (lado usuário, nas lojas):** criar o produto/assinatura anual na
+    Play (base plan anual no mesmo produto OU assinatura nova
+    `quotes_unlimited_yearly`) + App Store Connect + RevenueCat, mapeado pro
+    MESMO entitlement do PRO. Enquanto não criar, nada muda na tela (o card só
+    não aparece). PR #544. Testes: billingBalance + revenuecat (anual no sync,
+    escolhe validade mais longa).
+
 - **NA TELA O CRÉDITO SE CHAMA "PACOTE" (2026-10-29, correção do usuário:
   "ou um pacote, ou 40 pacotes, ou ilimitado"). SEM SQL.** 1 pacote = 1
   orçamento OU 1 obra (gestão de obra). Paywall: "1 pacote" / "40 pacotes" /
