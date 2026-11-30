@@ -116,6 +116,11 @@ export interface Post {
   // Wave 22 / S11: timestamp até quando o post está "em destaque" (boost
   // PRO). NULL ou passado = sem boost. Feed dá prioridade enquanto válido.
   boosted_until?: string | null;
+  // Stream (2026-11-30): MP4 H.264 transcodado pelo Cloudflare Stream. Quando
+  // presente, o feed serve ESTE no lugar do media_url (que pode ser HEVC de
+  // iPhone e não tocar no Android). Preenchido só quando o MP4 fica pronto.
+  stream_url?: string | null;
+  stream_status?: 'pending' | 'ready' | 'error' | null;
   status?: PostStatus;
   for_sale?: boolean | null;
   price?: number | null;
