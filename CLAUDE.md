@@ -23,9 +23,45 @@
   code` no `/admin/errors` filtro `video-fail` (code 4 = HEVC; code 2 =
   rede/`moov`). **FIX DE TELA NO AR: PR #537 (squash), mergeado na `main`
   2026-11-30; deploy do `deploy.yml` disparado (a pedido do usuário "Sim,
-  dispara").** Aparelho/causa raiz: usuário respondeu "não sei / os dois" —
-  falta o link de um vídeo do Luís pra eu inspecionar o container (HEVC ×
-  moov) OU partir pro Cloudflare Stream, que conserta os dois casos.
+  dispara").** **CAUSA RAIZ CONFIRMADA = HEVC/H.265 (2026-11-30, print do
+  `/admin/errors` filtro `video-fail`): esmagadora maioria `media error
+  code 3` (DECODE) + alguns `code 4` (SRC_NOT_SUPPORTED), ZERO `code 2`;
+  user-agent das falhas = `Android 10 ... Chrome Mobile`.** Ou seja: é
+  CODEC, não rede — `moov` no fim está DESCARTADO (seria code 2). O Luís
+  grava no iPhone (HEVC por padrão); a WebView do Android não decodifica
+  H.265 → falha só pra quem assiste no Android (num iPhone o mesmo vídeo
+  tocaria). **O conserto grátis (faststart/mp4box) NÃO resolve** — só move
+  o `moov`, não troca o codec. **Único conserto real = transcodar pra H.264
+  no upload.** Opções apresentadas ao usuário (decisão pendente): (A)
+  Cloudflare Stream (pago, recorrente, conserta tudo + adaptativo; no
+  Worker não há ffmpeg server-side, então é o caminho natural); (B)
+  ffmpeg.wasm client-side no upload (grátis, mas pesado/arriscado em
+  Android fraco + exige cross-origin isolation na WebView); (C) stopgap
+  grátis sem código: pedir ao Luís pra gravar em "Mais compatível" (iPhone
+  → Ajustes → Câmera → Formatos → Mais compatível = H.264) — não conserta
+  vídeo já postado nem outros usuários de iPhone.
+  - **DECISÃO DO USUÁRIO (2026-11-30): "grátis agora + eu levanto o custo do
+    pago".** STOPGAP GRÁTIS FEITO: `lib/utils/detectHevc.ts`
+    (`isLikelyHevcVideo` — caminha os boxes ISO-BMFF, acha o `moov` no começo
+    OU no fim, procura fourcc hvc1/hev1/hvcC/dvh1/dvhe; advisory, nunca lança/
+    bloqueia) + aviso amarelo no `Composer` ("pode não tocar no Android, grave
+    em Mais compatível", `data-testid=aviso-hevc`, não bloqueia publicar).
+    Testes: `__tests__/utils/detectHevc.test.ts` (7, node, bytes sintéticos) +
+    2 no `Composer.test.tsx` (fiação detector→banner, detector mockado — o
+    `Blob.slice().arrayBuffer()` do jsdom não lê os bytes, por isso o byte-
+    logic é testado só em node). **PENDENTE: deploy (PR a subir).**
+  - **PESQUISA DE PREÇO DO PAGO (2026-11-30) — pra o usuário decidir:**
+    - **Cloudflare Media Transformations NÃO serve** pra este problema: a doc
+      exige que o INPUT já seja MP4 **H.264** ("input video should be an MP4
+      with H.264"); ele não transcoda HEVC. É pra recortar/redimensionar
+      H.264, não pra consertar vídeo de iPhone. Descartado.
+    - **Cloudflare Stream (o caminho pago que funciona):** aceita HEVC e
+      transcoda pra H.264 + adaptativo. **$5 / 1.000 min ARMAZENADOS por mês**
+      + **$1 / 1.000 min ENTREGUES**; ingest e encoding são GRÁTIS, sem taxa
+      de banda. Ex. ordem de grandeza: 500 vídeos de 1 min armazenados ≈
+      US$2,50/mês de storage + entrega conforme audiência. Precisa ativar
+      Stream na conta Cloudflare + integração (subir vídeo pro Stream no
+      upload, guardar o UID, player HLS). Decisão de custo = do usuário.
 
 - **MURAIS (VIDA DE SÍNDICO): LEITURA 1×/SEMANA (2026-11-29, pedido do
   usuário: "de 2 em 2 dias para 1 vez por semana"). SQL

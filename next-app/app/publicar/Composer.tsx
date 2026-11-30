@@ -43,6 +43,7 @@ import {
   type CreatePostMediaType,
 } from '@/lib/services/posts';
 import { getMediaType, parseBRL } from '@/lib/utils';
+import { isLikelyHevcVideo } from '@/lib/utils/detectHevc';
 import { usePolicyUser } from '@/lib/hooks/usePolicyUser';
 import { canMarkPostForSale } from '@/lib/policies';
 
@@ -130,6 +131,10 @@ export function Composer({ embedded, onPublishSuccess, modo = 'publicar' }: Comp
   // Enquadramento (2026-09-07): proporção + modo + posição por foto. Não
   // entra no autosave — sem os arquivos, posição não significa nada.
   const [enquadramento, setEnquadramento] = useState<EnquadramentoState>(ENQUADRAMENTO_PADRAO);
+  // Aviso de HEVC (2026-11-30): vídeo de iPhone grava em H.265, que a WebView
+  // do Android não decodifica — fica invisível pra quem assiste no Android.
+  // Advisory, não bloqueia: num iPhone toca, e a detecção por bytes não é 100%.
+  const [avisoHevc, setAvisoHevc] = useState(false);
 
   const isStory = postType === 'story';
   // "Marcar como venda": só profissional (cliente não anuncia serviço) e
@@ -190,11 +195,17 @@ export function Composer({ embedded, onPublishSuccess, modo = 'publicar' }: Comp
         deslocamentos: result.files.map((_, i) => prev.deslocamentos[i] ?? DESLOCAMENTO_CENTRO),
       }));
       // Se chegou vídeo, força mediaType=video; se voltou pra imagem, image.
-      const hasVideo = result.files.some((f) => getMediaType(f) === 'video');
-      if (hasVideo) {
+      const videoFile = result.files.find((f) => getMediaType(f) === 'video');
+      if (videoFile) {
         setPostType('video');
-      } else if (postType === 'video') {
-        setPostType('image');
+        // Checa HEVC em segundo plano (lê só o header + o box moov do arquivo).
+        setAvisoHevc(false);
+        isLikelyHevcVideo(videoFile)
+          .then((hevc) => setAvisoHevc(hevc))
+          .catch(() => {});
+      } else {
+        setAvisoHevc(false);
+        if (postType === 'video') setPostType('image');
       }
     },
     [files, postType]
@@ -206,6 +217,9 @@ export function Composer({ embedded, onPublishSuccess, modo = 'publicar' }: Comp
       ...prev,
       deslocamentos: prev.deslocamentos.filter((_, i) => i !== index),
     }));
+    // Só existe 1 vídeo por post (validateFiles garante), então remover em
+    // modo vídeo tira o vídeo inteiro — o aviso de HEVC deixa de valer.
+    setAvisoHevc(false);
     setValidationError(null);
   }, []);
 
@@ -327,6 +341,7 @@ export function Composer({ embedded, onPublishSuccess, modo = 'publicar' }: Comp
     setFiles([]);
     setCaption('');
     setEnquadramento(ENQUADRAMENTO_PADRAO);
+    setAvisoHevc(false);
     setForSale(false);
     setPriceText('');
     setArtType(ART_TYPES[0].value);
@@ -473,6 +488,23 @@ export function Composer({ embedded, onPublishSuccess, modo = 'publicar' }: Comp
       )}
 
       <MediaPreview files={files} onRemove={handleRemove} disabled={submitting} />
+
+      {/* Aviso de HEVC (2026-11-30): vídeo de iPhone grava em H.265, que o
+          Android não toca — ficaria invisível pra maioria. Não bloqueia (num
+          iPhone toca); só orienta a gravar em "Mais compatível". */}
+      {avisoHevc && isVideoMode ? (
+        <div
+          role="status"
+          data-testid="aviso-hevc"
+          className="p-3 rounded-xl bg-yellow-50 border border-yellow-200 text-sm text-yellow-900"
+        >
+          <strong>Esse vídeo pode não tocar para quem usa Android.</strong> Ele
+          parece estar no formato do iPhone (HEVC/H.265). Para todo mundo ver,
+          grave em <em>Mais compatível</em> (iPhone → Ajustes → Câmera →
+          Formatos → <em>Mais compatível</em>) e envie de novo — ou mande um
+          vídeo em MP4/H.264. Você ainda pode publicar assim mesmo.
+        </div>
+      ) : null}
 
       {/* Enquadramento: só pra publicação de FOTO. Story é tela cheia e o
           vídeo não passa pelo canvas. */}
