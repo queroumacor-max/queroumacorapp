@@ -59,10 +59,16 @@ export async function POST(request: NextRequest): Promise<Response> {
   const limiteParam = Number(url.searchParams.get('limit'));
   const limite = Number.isFinite(limiteParam) && limiteParam > 0 ? Math.min(limiteParam, 50) : 10;
 
+  // ?userId=<uuid> limita o mutirão a um pintor só (conserta o acervo dele sem
+  // transcodar o de todo mundo). Só aceita formato UUID; qualquer outra coisa
+  // é ignorada (roda o acervo inteiro), nunca vira filtro malformado.
+  const userIdParam = url.searchParams.get('userId');
+  const userId = userIdParam && /^[0-9a-f-]{32,36}$/i.test(userIdParam) ? userIdParam : undefined;
+
   try {
-    const r = await backfillStream(limite);
-    console.log('[stream-backfill]', JSON.stringify(r));
-    return jsonResponse({ ok: true, ...r });
+    const r = await backfillStream(limite, userId);
+    console.log('[stream-backfill]', userId ? `user=${userId}` : 'geral', JSON.stringify(r));
+    return jsonResponse({ ok: true, ...(userId ? { userId } : {}), ...r });
   } catch (e) {
     console.warn('[stream-backfill] erro', e instanceof Error ? e.message : e);
     return jsonResponse({ ok: false, error: 'erro interno' }, 500);
