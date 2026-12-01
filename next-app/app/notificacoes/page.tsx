@@ -10,6 +10,7 @@
 
 import type { Metadata } from 'next';
 import { NotificationsList } from './NotificationsList';
+import { PushPrefs } from './PushPrefs';
 import { AppShell } from '@/components/AppShell';
 
 export const metadata: Metadata = {
@@ -25,6 +26,7 @@ export default function NotificacoesPage() {
       <h1 className="text-3xl font-bold mb-6" style={{ fontFamily: 'var(--font-display)' }}>
         Notificações
       </h1>
+      <PushPrefs />
       <NotificationsList />
     </div></AppShell>
   );
