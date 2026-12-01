@@ -188,7 +188,7 @@ export function MediaUploader({
           Toque pra escolher ou arraste aqui
         </div>
         <div className="text-xs text-[color:var(--color-muted)]">
-          Até 5 fotos ou 1 vídeo · máx 50 MB
+          Até 5 fotos ou 1 vídeo (até 150 MB)
         </div>
         <input
           ref={inputRef}
