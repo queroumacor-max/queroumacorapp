@@ -39,7 +39,14 @@ import { fetchGated } from './fetchGated';
 // Limites alinhados com o bucket `posts` no Supabase (CLAUDE.md confirma:
 // allowed_mime_types image/jpeg|png|webp|gif|heic|heif + video/mp4|quicktime|webm,
 // file_size_limit 50 MB).
-export const MAX_FILE_BYTES = 50 * 1024 * 1024;          // 50 MB hard limit
+export const MAX_FILE_BYTES = 50 * 1024 * 1024;          // 50 MB — teto por FOTO
+// Vídeo tem teto próprio e maior (01/12/2026): vídeo de 1 min de celular passa
+// fácil dos 50 MB. Precisa casar com o `file_size_limit` do bucket `posts`
+// (migrations/2026-12-01-posts-bucket-video-150mb.sql) e com o teto global de
+// upload do Storage no painel — senão o Supabase recusa mesmo o cliente
+// deixando passar. Acima de 25 MB o vídeo não passa pela moderação automática
+// do Gemini (vai pra revisão humana) — comportamento já existente.
+export const MAX_VIDEO_BYTES = 150 * 1024 * 1024;        // 150 MB — teto por VÍDEO
 export const MAX_IMAGES = 5;                              // limite UI: até 5 fotos
 export const COMPRESS_THRESHOLD = 2 * 1024 * 1024;        // >2MB → recomprimir
 export const COMPRESS_MAX_DIM = 1920;                     // lado maior pós-resize
@@ -141,9 +148,10 @@ export async function uploadMedia(
   let file = entrada;
   if (!userId) throw new AuthenticationError('Faça login para publicar.');
   if (!file) throw new ValidationError('Arquivo ausente.');
-  if (file.size > MAX_FILE_BYTES) {
+  const limiteBytes = getMediaType(file) === 'video' ? MAX_VIDEO_BYTES : MAX_FILE_BYTES;
+  if (file.size > limiteBytes) {
     throw new ValidationError(
-      `Arquivo grande demais (máx ${Math.round(MAX_FILE_BYTES / 1024 / 1024)} MB).`
+      `Arquivo grande demais (máx ${Math.round(limiteBytes / 1024 / 1024)} MB).`
     );
   }
   // Arquivo de zero byte não é "quase certo": subir isso grava um post com

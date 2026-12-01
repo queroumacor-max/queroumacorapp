@@ -27,6 +27,7 @@ import {
   createPost,
   generateCaption,
   MAX_FILE_BYTES,
+  MAX_VIDEO_BYTES,
 } from '../../lib/services/posts';
 import {
   ValidationError,
@@ -234,16 +235,31 @@ describe('uploadMedia', () => {
     expect(spies.upload).not.toHaveBeenCalled();
   });
 
-  it('file > MAX_FILE_BYTES → ValidationError', async () => {
+  it('foto > MAX_FILE_BYTES → ValidationError', async () => {
     const { client, spies } = makeFakeClient();
     __setSupabaseForTests(
       client as Parameters<typeof __setSupabaseForTests>[0]
     );
-    const big = makeFile('big.mp4', 'video/mp4', MAX_FILE_BYTES + 1);
+    const big = makeFile('big.jpg', 'image/jpeg', MAX_FILE_BYTES + 1);
     await expect(uploadMedia('user-1', big)).rejects.toBeInstanceOf(
       ValidationError
     );
     expect(spies.upload).not.toHaveBeenCalled();
+  });
+
+  it('vídeo usa o teto maior: 50MB+1 passa, mas > MAX_VIDEO_BYTES recusa', async () => {
+    const { client, spies } = makeFakeClient();
+    __setSupabaseForTests(
+      client as Parameters<typeof __setSupabaseForTests>[0]
+    );
+    // Vídeo acima do teto de FOTO não é mais barrado (01/12/2026).
+    const videoOk = makeFile('ok.mp4', 'video/mp4', MAX_FILE_BYTES + 1);
+    await expect(uploadMedia('user-1', videoOk)).resolves.toBeTruthy();
+    // Mas acima do teto de VÍDEO, sim.
+    const videoBig = makeFile('big.mp4', 'video/mp4', MAX_VIDEO_BYTES + 1);
+    await expect(uploadMedia('user-1', videoBig)).rejects.toBeInstanceOf(
+      ValidationError
+    );
   });
 
   it('mime não-aceito → ValidationError (não chama storage)', async () => {
