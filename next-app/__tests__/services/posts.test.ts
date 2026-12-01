@@ -248,7 +248,7 @@ describe('uploadMedia', () => {
   });
 
   it('vídeo usa o teto maior: 50MB+1 passa, mas > MAX_VIDEO_BYTES recusa', async () => {
-    const { client, spies } = makeFakeClient();
+    const { client } = makeFakeClient();
     __setSupabaseForTests(
       client as Parameters<typeof __setSupabaseForTests>[0]
     );
