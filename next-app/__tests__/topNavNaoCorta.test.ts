@@ -13,7 +13,9 @@ describe('TopNav não empurra o sino pra fora', () => {
     expect(nav).toContain('className="topnav-logo-txt"');
   });
   it('sino e grupo da direita não encolhem', () => {
-    expect(nav).toMatch(/relative w-10 h-10 shrink-0/);
+    // Sino virou coluna (ícone + rótulo "Avisos", 01/12/2026) mas segue
+    // shrink-0 com largura fixa — nunca encolhe nem some da barra.
+    expect(nav).toMatch(/shrink-0 flex flex-col items-center justify-center gap-0\.5 w-12/);
     expect(nav).toContain('gap-1.5 shrink-0');
   });
   it('a fonte da logo cede pela largura do container, sem passar do tamanho antigo', () => {

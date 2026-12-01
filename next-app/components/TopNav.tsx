@@ -165,41 +165,51 @@ export function TopNav({ proStatus }: TopNavProps) {
         </Link>
 
         {/* Sino de avisos (subiu da BottomNav em 04/11/2026; Mensagens
-            desceu pro lugar dele lá embaixo). */}
+            desceu pro lugar dele lá embaixo). Ganhou rótulo "Avisos" embaixo
+            do ícone (01/12/2026, pedido do usuário) pra ficar nomeado como os
+            botões do menu de baixo — era o único ícone de navegação sem nome.
+            "Avisos" (não "Notificações") porque é o termo que o app já usa pro
+            sino e cabe na barra de cima apertada; o badge agora ancora no
+            ícone, não na coluna. */}
         <Link
           href="/notificacoes"
           data-tour="nav-notif"
           aria-label={
             unreadNotif > 0 ? `Avisos (${unreadNotif} não lidos)` : 'Avisos'
           }
-          className="relative w-10 h-10 shrink-0 flex items-center justify-center rounded-full"
+          className="shrink-0 flex flex-col items-center justify-center gap-0.5 w-12 text-[color:var(--color-white-fixed)]"
         >
-          <svg
-            viewBox="0 0 24 24"
-            width="22"
-            height="22"
-            stroke="#fff"
-            strokeWidth="1.8"
-            fill="none"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            aria-hidden="true"
-          >
-            <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
-            <path d="M13.73 21a2 2 0 0 1-3.46 0" />
-          </svg>
-          {unreadNotif > 0 && (
-            <span
-              className="absolute top-0 right-0 min-w-[18px] h-[18px] px-1 rounded-full flex items-center justify-center text-[10px] font-bold text-[color:var(--color-white-fixed)]"
-              style={{
-                background: 'var(--color-p4)',
-                border: '2px solid var(--color-ink-fixed)',
-                lineHeight: 1,
-              }}
+          <span className="relative flex items-center justify-center w-6 h-6">
+            <svg
+              viewBox="0 0 24 24"
+              width="22"
+              height="22"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              fill="none"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
             >
-              {unreadNotif > 99 ? '99+' : unreadNotif}
-            </span>
-          )}
+              <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
+              <path d="M13.73 21a2 2 0 0 1-3.46 0" />
+            </svg>
+            {unreadNotif > 0 && (
+              <span
+                className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full flex items-center justify-center text-[10px] font-bold text-[color:var(--color-white-fixed)]"
+                style={{
+                  background: 'var(--color-p4)',
+                  border: '2px solid var(--color-ink-fixed)',
+                  lineHeight: 1,
+                }}
+              >
+                {unreadNotif > 99 ? '99+' : unreadNotif}
+              </span>
+            )}
+          </span>
+          <span className="text-[9px] font-semibold leading-none" aria-hidden="true">
+            Avisos
+          </span>
         </Link>
           </>
         )}
