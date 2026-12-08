@@ -39,6 +39,7 @@ import {
   generateCaption,
   MAX_IMAGES,
   MAX_FILE_BYTES,
+  MAX_VIDEO_BYTES,
   COMPRESS_THRESHOLD,
   type CreatePostMediaType,
 } from '@/lib/services/posts';
@@ -71,10 +72,10 @@ function validateFiles(
     if (videoFiles.length > 1) {
       return { ok: false, error: 'Selecione apenas 1 vídeo.' };
     }
-    if (videoFiles[0].size > MAX_FILE_BYTES) {
+    if (videoFiles[0].size > MAX_VIDEO_BYTES) {
       return {
         ok: false,
-        error: `Vídeo grande demais (máx ${MAX_FILE_BYTES / 1024 / 1024} MB).`,
+        error: `Vídeo grande demais (máx ${MAX_VIDEO_BYTES / 1024 / 1024} MB).`,
       };
     }
     return { ok: true, files: [videoFiles[0]] };
