@@ -54,6 +54,7 @@
   "overrides": {
     "next": {
       "sharp": "0.35.5"
-    }
+    },
+    "dompurify": "3.5.1"
   }
 }
