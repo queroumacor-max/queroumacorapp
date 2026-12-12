@@ -9,6 +9,9 @@ import {
 describe('cookieConsent — gate de medições (LGPD)', () => {
   beforeEach(() => {
     try { localStorage.clear(); } catch { /* noop */ }
+    // Expira o cookie de consentimento entre testes (jsdom mantém
+    // document.cookie, senão um teste vaza pro próximo).
+    try { document.cookie = 'cookie_consent_v1=; path=/; max-age=0'; } catch { /* noop */ }
   });
 
   it('começa indeciso (null) e medições OFF', () => {
@@ -30,5 +33,14 @@ describe('cookieConsent — gate de medições (LGPD)', () => {
     try { localStorage.setItem('cookie_consent_v1', 'sim'); } catch { /* noop */ }
     expect(lerConsentimentoCookies()).toBeNull();
     expect(medicoesPermitidas()).toBe(false);
+  });
+
+  it('sobrevive ao localStorage ser apagado (WebView): o cookie persiste', () => {
+    salvarConsentimentoCookies('accepted');
+    // Simula o WebView limpando o localStorage entre aberturas do app — o
+    // cookie durável segura o consentimento e o banner NÃO reaparece.
+    try { localStorage.clear(); } catch { /* noop */ }
+    expect(document.cookie).toContain('cookie_consent_v1=accepted');
+    expect(lerConsentimentoCookies()).toBe('accepted');
   });
 });
