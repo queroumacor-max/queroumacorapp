@@ -10907,6 +10907,9 @@ function App() {
   const [page, setPage] = useState('dashboard');
   const [loggedIn, setLoggedIn] = useState(false);
   const [authChecking, setAuthChecking] = useState(true);
+  // Acesso ao Fluxo de Caixa: só quem está em cf_access (Jackson/Fabio). A RLS
+  // é a trava de verdade; isto só esconde o item do menu de quem não tem.
+  const [cashflowOk, setCashflowOk] = useState(false);
   const [loginError, setLoginError] = useState('');
   const [loginLoading, setLoginLoading] = useState(false);
   const [email, setEmail] = useState('');
@@ -11032,7 +11035,16 @@ function App() {
         const { data: { session } } = await supa.auth.getSession();
         if (session && session.user) {
           const { data: prof } = await supa.from('profiles').select('portal_access').eq('id', session.user.id).single();
-          if (prof && prof.portal_access) setLoggedIn(true);
+          if (prof && prof.portal_access) {
+            setLoggedIn(true);
+            // Fluxo de Caixa: só aparece no menu pra quem está em cf_access.
+            // Se a tabela ainda não existe (migration não rodada), o catch
+            // deixa cashflowOk=false e o item fica escondido.
+            try {
+              const { data: acc } = await supa.from('cf_access').select('user_id').eq('user_id', session.user.id).maybeSingle();
+              setCashflowOk(!!acc);
+            } catch(_) { setCashflowOk(false); }
+          }
         }
       } catch(e) { /* sessão inválida: mostra login */ }
       finally { setAuthChecking(false); }
@@ -11040,8 +11052,10 @@ function App() {
   }, []);
 
   const PAGES = React.useMemo(
-    () => PAGES_DEF.map(p => ({ ...p, badge: p.badgeKey ? (badges[p.badgeKey] || null) : undefined })),
-    [badges]
+    () => PAGES_DEF
+      .filter(p => p.id !== 'cashflow' || cashflowOk)   // Fluxo de Caixa: só Jackson/Fabio
+      .map(p => ({ ...p, badge: p.badgeKey ? (badges[p.badgeKey] || null) : undefined })),
+    [badges, cashflowOk]
   );
   // Estes hooks PRECISAM rodar antes dos early returns abaixo, senao a
   // ordem dos hooks muda entre renders (Rules of Hooks).

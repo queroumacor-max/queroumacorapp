@@ -114,7 +114,32 @@ DROP TRIGGER IF EXISTS trg_cf_lanc_updated_at ON public.cf_lancamentos;
 CREATE TRIGGER trg_cf_lanc_updated_at BEFORE UPDATE ON public.cf_lancamentos
   FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
 
--- ── RLS: só admin do portal ────────────────────────────────────────────────
+-- ── Lista de acesso ao Fluxo de Caixa (só Jackson e Fabio) ─────────────────
+-- Decisão do usuário: a tela não é pra todo admin do portal, só pra essas
+-- duas pessoas. A allowlist é uma TABELA que usuário logado NÃO escreve (sem
+-- policy de INSERT/UPDATE/DELETE pra `authenticated`) — só o service_role /
+-- SQL Editor adiciona gente. Assim ninguém se auto-libera via REST, nem um
+-- admin do portal. Cada um só enxerga a PRÓPRIA linha (pra a tela saber se
+-- deve mostrar o menu).
+CREATE TABLE IF NOT EXISTS public.cf_access (
+  user_id uuid PRIMARY KEY REFERENCES public.profiles (id) ON DELETE CASCADE,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+ALTER TABLE public.cf_access ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS cf_access_self_read ON public.cf_access;
+CREATE POLICY cf_access_self_read ON public.cf_access FOR SELECT TO authenticated
+  USING (user_id = (select auth.uid()));
+-- (sem policy de escrita: INSERT/UPDATE/DELETE só por service_role / SQL Editor)
+
+-- can_see_cashflow(): admin do portal E na allowlist. SECURITY DEFINER pra
+-- ler cf_access sem depender da RLS de quem chama.
+CREATE OR REPLACE FUNCTION public.can_see_cashflow()
+RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
+  SELECT public.is_portal_admin()
+     AND EXISTS (SELECT 1 FROM public.cf_access a WHERE a.user_id = auth.uid());
+$$;
+
+-- ── RLS das tabelas do fluxo de caixa: só quem can_see_cashflow() ──────────
 ALTER TABLE public.cf_contas      ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.cf_categorias  ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.cf_dividas     ENABLE ROW LEVEL SECURITY;
@@ -122,19 +147,19 @@ ALTER TABLE public.cf_lancamentos ENABLE ROW LEVEL SECURITY;
 
 DROP POLICY IF EXISTS cf_contas_admin ON public.cf_contas;
 CREATE POLICY cf_contas_admin ON public.cf_contas FOR ALL TO authenticated
-  USING ((select public.is_portal_admin())) WITH CHECK ((select public.is_portal_admin()));
+  USING ((select public.can_see_cashflow())) WITH CHECK ((select public.can_see_cashflow()));
 
 DROP POLICY IF EXISTS cf_categorias_admin ON public.cf_categorias;
 CREATE POLICY cf_categorias_admin ON public.cf_categorias FOR ALL TO authenticated
-  USING ((select public.is_portal_admin())) WITH CHECK ((select public.is_portal_admin()));
+  USING ((select public.can_see_cashflow())) WITH CHECK ((select public.can_see_cashflow()));
 
 DROP POLICY IF EXISTS cf_dividas_admin ON public.cf_dividas;
 CREATE POLICY cf_dividas_admin ON public.cf_dividas FOR ALL TO authenticated
-  USING ((select public.is_portal_admin())) WITH CHECK ((select public.is_portal_admin()));
+  USING ((select public.can_see_cashflow())) WITH CHECK ((select public.can_see_cashflow()));
 
 DROP POLICY IF EXISTS cf_lancamentos_admin ON public.cf_lancamentos;
 CREATE POLICY cf_lancamentos_admin ON public.cf_lancamentos FOR ALL TO authenticated
-  USING ((select public.is_portal_admin())) WITH CHECK ((select public.is_portal_admin()));
+  USING ((select public.can_see_cashflow())) WITH CHECK ((select public.can_see_cashflow()));
 
 -- ── Seed de categorias comuns ──────────────────────────────────────────────
 INSERT INTO public.cf_categorias (nome, tipo, ordem) VALUES
@@ -152,9 +177,29 @@ INSERT INTO public.cf_categorias (nome, tipo, ordem) VALUES
   ('Outras saídas',     'saida',   18)
 ON CONFLICT (nome) DO NOTHING;
 
+-- ── Acesso: libera APENAS Jackson e Fabio ──────────────────────────────────
+-- Resolve pelo e-mail OU pelo @ (tag) no app. CONFIRME/AJUSTE os valores
+-- abaixo com os dados reais do Jackson e do Fabio antes de rodar. Pode pôr
+-- e-mail e @ dos dois — o que casar entra. Rodar de novo não duplica.
+INSERT INTO public.cf_access (user_id)
+SELECT id FROM public.profiles
+WHERE lower(email) IN (
+        'jackson.guerra@gmail.com'   -- Jackson
+        -- , 'email-do-fabio@exemplo.com'   -- Fabio (descomente e preencha)
+      )
+   OR tag IN (
+        -- '@jackson', '@fabio'   -- ou use os @ deles (sem alterar os de cima)
+        ''
+      )
+ON CONFLICT (user_id) DO NOTHING;
+
 -- ── Conferência (só leitura) ───────────────────────────────────────────────
 --   SELECT
 --     (SELECT count(*) FROM pg_tables WHERE schemaname='public'
 --        AND tablename IN ('cf_contas','cf_categorias','cf_dividas','cf_lancamentos')) AS tabelas,
---     (SELECT count(*) FROM public.cf_categorias) AS categorias_seed;
--- Esperado: tabelas = 4, categorias_seed = 12.
+--     (SELECT count(*) FROM public.cf_categorias) AS categorias_seed,
+--     (SELECT count(*) FROM public.cf_access)     AS pessoas_com_acesso;
+-- Esperado: tabelas = 4, categorias_seed = 12, pessoas_com_acesso = 2.
+-- Ver QUEM ficou com acesso:
+--   SELECT p.name, p.tag, p.email FROM public.cf_access a
+--     JOIN public.profiles p ON p.id = a.user_id;
