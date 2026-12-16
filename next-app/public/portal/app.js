@@ -20874,7 +20874,15 @@ const cfMiniBtn = (bg, fg, bd) => ({
   cursor: 'pointer',
   color: fg || C.ink
 });
-const cfTableMissing = error => error && /relation .*cf_(contas|lancamentos|dividas|categorias).* does not exist|42P01/i.test(error.message || error.code || '');
+const CF_LANC_LIMITE = 1000; // teto da lista de lançamentos; o Resumo usa consulta própria de previstos (sem teto).
+
+const cfTableMissing = error => {
+  if (!error) return false;
+  const txt = (error.message || '') + ' ' + (error.code || '');
+  // 42P01 = relation não existe; PGRST205 = PostgREST não achou a tabela no
+  // schema cache (resposta real do Supabase pra tabela ausente).
+  return /cf_(contas|lancamentos|dividas|categorias)/i.test(txt) && /does not exist|42P01|PGRST205|schema cache/i.test(txt);
+};
 const CfTabela = ({
   error
 }) => /*#__PURE__*/React.createElement("div", {
@@ -20899,9 +20907,13 @@ const FluxoDeCaixa = () => {
     ascending: false
   }).order('id', {
     ascending: false
-  }).limit(1000), []);
+  }).limit(CF_LANC_LIMITE), []);
+  // Resumo: somas de "a receber/a pagar" vêm desta consulta de previstos SEM
+  // teto (previstos são poucos — itens em aberto), não da lista acima que é
+  // capada em CF_LANC_LIMITE. Senão os KPIs subestimariam ao passar do teto.
+  const previstosQ = useSupabaseQuery(sb => sb.from('cf_lancamentos').select('tipo,valor,vencimento,descricao').eq('status', 'previsto'), []);
   const divQ = useSupabaseQuery(sb => sb.from('cf_dividas').select('*').order('status').order('proximo_vencimento'), []);
-  const anyErr = contasQ.error || lancQ.error || divQ.error || catsQ.error;
+  const anyErr = contasQ.error || lancQ.error || divQ.error || catsQ.error || previstosQ.error;
   if (cfTableMissing(anyErr)) return /*#__PURE__*/React.createElement(CfTabela, {
     error: anyErr
   });
@@ -20909,14 +20921,14 @@ const FluxoDeCaixa = () => {
   const cats = catsQ.data || [];
   const lancs = lancQ.data || [];
   const dividas = divQ.data || [];
+  const previstos = previstosQ.data || [];
   const contaNome = id => {
     const c = contas.find(x => x.id === id);
     return c ? c.apelido || c.banco : '—';
   };
-  const recarregarTudo = () => {
-    contasQ.refetch();
+  const recarregarLanc = () => {
     lancQ.refetch();
-    divQ.refetch();
+    previstosQ.refetch();
   };
   const TABS = [{
     k: 'resumo',
@@ -20953,15 +20965,16 @@ const FluxoDeCaixa = () => {
     }
   }, t.label))), tab === 'resumo' && /*#__PURE__*/React.createElement(CfResumo, {
     contas: contas,
-    lancs: lancs,
+    previstos: previstos,
     dividas: dividas,
     setTab: setTab
   }), tab === 'lancamentos' && /*#__PURE__*/React.createElement(CfLancamentos, {
     lancs: lancs,
+    noTeto: lancs.length >= CF_LANC_LIMITE,
     contas: contas,
     cats: cats,
     loading: lancQ.loading,
-    onChange: lancQ.refetch,
+    onChange: recarregarLanc,
     contaNome: contaNome
   }), tab === 'contas' && /*#__PURE__*/React.createElement(CfContas, {
     contas: contas,
@@ -20976,26 +20989,31 @@ const FluxoDeCaixa = () => {
     loading: divQ.loading,
     onChange: () => {
       divQ.refetch();
-      lancQ.refetch();
+      recarregarLanc();
     },
     contaNome: contaNome
   }));
 };
 const CfResumo = ({
   contas,
-  lancs,
+  previstos,
   dividas,
   setTab
 }) => {
   const saldoContas = contas.filter(c => c.ativo).reduce((s, c) => s + cfNum(c.saldo_atual), 0);
-  const aReceber = lancs.filter(l => l.tipo === 'entrada' && l.status === 'previsto').reduce((s, l) => s + cfNum(l.valor), 0);
-  const aPagar = lancs.filter(l => l.tipo === 'saida' && l.status === 'previsto').reduce((s, l) => s + cfNum(l.valor), 0);
+  const aReceber = previstos.filter(l => l.tipo === 'entrada').reduce((s, l) => s + cfNum(l.valor), 0);
+  const aPagar = previstos.filter(l => l.tipo === 'saida').reduce((s, l) => s + cfNum(l.valor), 0);
   const divAberto = dividas.filter(d => d.status === 'aberta').reduce((s, d) => s + cfNum(d.valor_total), 0);
   const projecao = saldoContas + aReceber - aPagar;
 
+  // Valor do próximo pagamento de uma dívida: a parcela se informada; senão,
+  // se parcelada, uma estimativa (total/parcelas) pra não mostrar o total
+  // cheio como se fosse a saída do mês; senão o total.
+  const parcelaDivida = d => d.valor_parcela ? cfNum(d.valor_parcela) : d.parcelas > 1 ? cfNum(d.valor_total) / d.parcelas : cfNum(d.valor_total);
+
   // Próximos vencimentos: lançamentos previstos com vencimento + dívidas abertas.
   const venc = [];
-  lancs.filter(l => l.status === 'previsto' && l.vencimento).forEach(l => venc.push({
+  previstos.filter(l => l.vencimento).forEach(l => venc.push({
     data: l.vencimento,
     desc: l.descricao,
     valor: cfNum(l.valor),
@@ -21004,7 +21022,7 @@ const CfResumo = ({
   dividas.filter(d => d.status === 'aberta' && d.proximo_vencimento).forEach(d => venc.push({
     data: d.proximo_vencimento,
     desc: 'Dívida: ' + d.credor,
-    valor: cfNum(d.valor_parcela || d.valor_total),
+    valor: parcelaDivida(d),
     tipo: 'saida'
   }));
   venc.sort((a, b) => (a.data || '').localeCompare(b.data || ''));
@@ -21350,6 +21368,7 @@ const CfContas = ({
 };
 const CfLancamentos = ({
   lancs,
+  noTeto,
   contas,
   cats,
   loading,
@@ -21687,7 +21706,13 @@ const CfLancamentos = ({
       color: C.ink,
       fontWeight: 700
     }
-  }, "Saldo: ", dinheiro(somaEnt - somaSai))), loading && /*#__PURE__*/React.createElement("div", {
+  }, "Saldo: ", dinheiro(somaEnt - somaSai))), noTeto && /*#__PURE__*/React.createElement("div", {
+    style: {
+      fontSize: 12,
+      color: '#b8860b',
+      marginBottom: 10
+    }
+  }, "Mostrando os ", CF_LANC_LIMITE, " lan\xE7amentos mais recentes (lan\xE7amentos mais antigos que isso n\xE3o aparecem nesta lista). Os totais de \"a receber / a pagar\" do Resumo consideram todos os previstos, sem esse teto."), loading && /*#__PURE__*/React.createElement("div", {
     style: {
       color: C.muted,
       fontSize: 13
@@ -21802,7 +21827,10 @@ const CfDividas = ({
       valor_total: cfNum(form.valor_total),
       parcelas: Math.max(1, parseInt(form.parcelas, 10) || 1),
       valor_parcela: form.valor_parcela ? cfNum(form.valor_parcela) : null,
-      dia_vencimento: form.dia_vencimento ? Math.min(31, Math.max(1, parseInt(form.dia_vencimento, 10) || 0)) || null : null,
+      dia_vencimento: (() => {
+        const d = parseInt(form.dia_vencimento, 10);
+        return isFinite(d) && d >= 1 && d <= 31 ? d : null;
+      })(),
       proximo_vencimento: form.proximo_vencimento || null,
       categoria: form.categoria || null,
       conta_id: form.conta_id ? Number(form.conta_id) : null,

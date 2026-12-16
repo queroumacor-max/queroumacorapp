@@ -122,19 +122,19 @@ ALTER TABLE public.cf_lancamentos ENABLE ROW LEVEL SECURITY;
 
 DROP POLICY IF EXISTS cf_contas_admin ON public.cf_contas;
 CREATE POLICY cf_contas_admin ON public.cf_contas FOR ALL TO authenticated
-  USING (public.is_portal_admin()) WITH CHECK (public.is_portal_admin());
+  USING ((select public.is_portal_admin())) WITH CHECK ((select public.is_portal_admin()));
 
 DROP POLICY IF EXISTS cf_categorias_admin ON public.cf_categorias;
 CREATE POLICY cf_categorias_admin ON public.cf_categorias FOR ALL TO authenticated
-  USING (public.is_portal_admin()) WITH CHECK (public.is_portal_admin());
+  USING ((select public.is_portal_admin())) WITH CHECK ((select public.is_portal_admin()));
 
 DROP POLICY IF EXISTS cf_dividas_admin ON public.cf_dividas;
 CREATE POLICY cf_dividas_admin ON public.cf_dividas FOR ALL TO authenticated
-  USING (public.is_portal_admin()) WITH CHECK (public.is_portal_admin());
+  USING ((select public.is_portal_admin())) WITH CHECK ((select public.is_portal_admin()));
 
 DROP POLICY IF EXISTS cf_lancamentos_admin ON public.cf_lancamentos;
 CREATE POLICY cf_lancamentos_admin ON public.cf_lancamentos FOR ALL TO authenticated
-  USING (public.is_portal_admin()) WITH CHECK (public.is_portal_admin());
+  USING ((select public.is_portal_admin())) WITH CHECK ((select public.is_portal_admin()));
 
 -- ── Seed de categorias comuns ──────────────────────────────────────────────
 INSERT INTO public.cf_categorias (nome, tipo, ordem) VALUES
