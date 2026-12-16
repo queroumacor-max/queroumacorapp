@@ -10779,13 +10779,13 @@ const PAGES_DEF = [
   { id:'marketing', icon:'📣', label:'Marketing / Ads', section:'LOJA', component:<MarketingPage /> },
   { id:'moderacao', icon:'🛡️', label:'Moderação', section:'PRINCIPAL', component:<Moderacao /> },
   { id:'posts-pendentes', icon:'⏳', label:'Posts pendentes', section:'PRINCIPAL', badgeKey:'postsPendentes', component:<PostsModeracao /> },
-  { id:'cashflow', icon:'💰', label:'Fluxo de Caixa', section:'DADOS', component:<FluxoDeCaixa /> },
   { id:'uso', icon:'📊', label:'Uso do app', section:'DADOS', component:<UsoDoApp /> },
   { id:'compras', icon:'💳', label:'Compras no app', section:'DADOS', component:<ComprasApp /> },
   { id:'analytics', icon:'📈', label:'Analytics', section:'DADOS', component:<Analytics /> },
   { id:'indicacoes', icon:'🔗', label:'Indicações', section:'DADOS', component:<Indicacoes /> },
   { id:'avaliacoes', icon:'⭐', label:'Avaliações', section:'DADOS', component:<AvaliacoesTab /> },
   { id:'historico', icon:'📜', label:'Histórico de alterações', section:'DADOS', component:<HistoricoAlteracoes /> },
+  { id:'cashflow', icon:'💰', label:'Fluxo de Caixa', section:'DADOS', component:<FluxoDeCaixa /> },
 ];
 
 class ErrorBoundary extends React.Component {

@@ -22293,12 +22293,6 @@ const PAGES_DEF = [{
   badgeKey: 'postsPendentes',
   component: /*#__PURE__*/React.createElement(PostsModeracao, null)
 }, {
-  id: 'cashflow',
-  icon: '💰',
-  label: 'Fluxo de Caixa',
-  section: 'DADOS',
-  component: /*#__PURE__*/React.createElement(FluxoDeCaixa, null)
-}, {
   id: 'uso',
   icon: '📊',
   label: 'Uso do app',
@@ -22334,6 +22328,12 @@ const PAGES_DEF = [{
   label: 'Histórico de alterações',
   section: 'DADOS',
   component: /*#__PURE__*/React.createElement(HistoricoAlteracoes, null)
+}, {
+  id: 'cashflow',
+  icon: '💰',
+  label: 'Fluxo de Caixa',
+  section: 'DADOS',
+  component: /*#__PURE__*/React.createElement(FluxoDeCaixa, null)
 }];
 class ErrorBoundary extends React.Component {
   constructor(props) {
