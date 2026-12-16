@@ -11029,6 +11029,18 @@ function App() {
     };
   }, [loggedIn]);
 
+  // Fluxo de Caixa: só aparece no menu pra quem está em cf_access (Jackson/
+  // Fabio). Precisa rodar tanto no boot (sessão já existente) quanto DEPOIS do
+  // login pelo formulário — senão, numa janela anônima (sem sessão), o login
+  // marcava loggedIn sem checar e o item nunca aparecia. Tabela ausente →
+  // catch → cashflowOk=false (item escondido, fail-safe).
+  const checarAcessoCashflow = React.useCallback(async (userId) => {
+    try {
+      const { data: acc } = await supa.from('cf_access').select('user_id').eq('user_id', userId).maybeSingle();
+      setCashflowOk(!!acc);
+    } catch(_) { setCashflowOk(false); }
+  }, []);
+
   useEffect(() => {
     (async () => {
       try {
@@ -11037,19 +11049,13 @@ function App() {
           const { data: prof } = await supa.from('profiles').select('portal_access').eq('id', session.user.id).single();
           if (prof && prof.portal_access) {
             setLoggedIn(true);
-            // Fluxo de Caixa: só aparece no menu pra quem está em cf_access.
-            // Se a tabela ainda não existe (migration não rodada), o catch
-            // deixa cashflowOk=false e o item fica escondido.
-            try {
-              const { data: acc } = await supa.from('cf_access').select('user_id').eq('user_id', session.user.id).maybeSingle();
-              setCashflowOk(!!acc);
-            } catch(_) { setCashflowOk(false); }
+            await checarAcessoCashflow(session.user.id);
           }
         }
       } catch(e) { /* sessão inválida: mostra login */ }
       finally { setAuthChecking(false); }
     })();
-  }, []);
+  }, [checarAcessoCashflow]);
 
   const PAGES = React.useMemo(
     () => PAGES_DEF
@@ -11086,6 +11092,7 @@ function App() {
           await supa.auth.signOut();
           throw new Error('Sem permissao. Esta conta nao tem acesso ao portal.');
         }
+        await checarAcessoCashflow(data.user.id);
         setLoggedIn(true);
       } catch (e) {
         setLoginError(e.message || 'Email ou senha incorretos');
