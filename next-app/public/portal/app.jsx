@@ -10356,6 +10356,385 @@ const Oportunidades = () => {
   );
 };
 
+// ============================================================
+// Fluxo de Caixa — contas bancárias (saldo), lançamentos
+// (entradas/saídas, previsto/realizado) e dívidas. Fase 1: tudo
+// manual. Fase 2 (import automático do BB) pluga via provider/
+// origem='bb' + external_id (já previstos no schema). Tabelas em
+// migrations/2026-12-16-cashflow.sql. RLS só admin do portal.
+// ============================================================
+const cfNum = (x) => { const n = Number(x); return isFinite(n) ? n : 0; };
+const cfHojeISO = () => new Date().toLocaleDateString('en-CA'); // YYYY-MM-DD local
+const cfData = (d) => d ? new Date(d + 'T00:00:00').toLocaleDateString('pt-BR', { day:'2-digit', month:'2-digit', year:'numeric' }) : '—';
+const CF_TIPO_LABEL = { entrada:'Entrada', saida:'Saída' };
+const CF_STATUS_LABEL = { previsto:'Previsto', realizado:'Realizado' };
+const cfInput = { width:'100%', padding:'8px 12px', borderRadius:8, border:'1px solid '+C.border, fontSize:13, outline:'none', fontFamily:'DM Sans, sans-serif', boxSizing:'border-box' };
+const cfLabel = { fontSize:12, color:C.muted, marginBottom:4 };
+const cfCard = { background:C.white, borderRadius:16, padding:20, boxShadow:'0 2px 12px rgba(0,0,0,0.06)' };
+const cfBtn = (bg, fg) => ({ padding:'10px 20px', background:bg, color:fg||'#fff', border:'none', borderRadius:10, fontSize:14, fontWeight:700, cursor:'pointer' });
+const cfMiniBtn = (bg, fg, bd) => ({ background:bg||'none', border:bd||('1px solid '+C.border), borderRadius:8, padding:'4px 10px', fontSize:11, fontWeight:600, cursor:'pointer', color:fg||C.ink });
+
+const cfTableMissing = (error) => error && /relation .*cf_(contas|lancamentos|dividas|categorias).* does not exist|42P01/i.test(error.message || error.code || '');
+
+const CfTabela = ({ error }) => (
+  <div style={cfCard}>
+    <div style={{ fontWeight:700, marginBottom:8, color:C.ink }}>💰 Fluxo de Caixa</div>
+    <div style={{ fontSize:13, color:C.muted }}>
+      As tabelas do fluxo de caixa ainda não existem. Rode a migration <code>migrations/2026-12-16-cashflow.sql</code> no SQL Editor do Supabase (projeto da Cali Colors). Depois recarregue esta tela.
+    </div>
+  </div>
+);
+
+const FluxoDeCaixa = () => {
+  const [tab, setTab] = useState('resumo');
+  const contasQ = useSupabaseQuery((sb) => sb.from('cf_contas').select('*').order('ordem').order('banco'), []);
+  const catsQ   = useSupabaseQuery((sb) => sb.from('cf_categorias').select('*').order('tipo').order('ordem'), []);
+  const lancQ   = useSupabaseQuery((sb) => sb.from('cf_lancamentos').select('*').order('data', { ascending:false }).order('id', { ascending:false }).limit(1000), []);
+  const divQ    = useSupabaseQuery((sb) => sb.from('cf_dividas').select('*').order('status').order('proximo_vencimento'), []);
+
+  const anyErr = contasQ.error || lancQ.error || divQ.error || catsQ.error;
+  if (cfTableMissing(anyErr)) return <CfTabela error={anyErr} />;
+
+  const contas = contasQ.data || [];
+  const cats = catsQ.data || [];
+  const lancs = lancQ.data || [];
+  const dividas = divQ.data || [];
+  const contaNome = (id) => { const c = contas.find(x => x.id === id); return c ? (c.apelido || c.banco) : '—'; };
+  const recarregarTudo = () => { contasQ.refetch(); lancQ.refetch(); divQ.refetch(); };
+
+  const TABS = [
+    { k:'resumo', label:'📊 Resumo' },
+    { k:'lancamentos', label:'📒 Lançamentos' },
+    { k:'contas', label:'🏦 Contas' },
+    { k:'dividas', label:'📉 Dívidas' },
+  ];
+
+  return (
+    <div>
+      <div style={{ display:'flex', gap:8, marginBottom:20, flexWrap:'wrap' }}>
+        {TABS.map(t => (
+          <button key={t.k} onClick={() => setTab(t.k)} style={{ border:'1px solid '+(tab===t.k?C.p1:C.border), background:tab===t.k?C.p1:'transparent', color:tab===t.k?'#fff':C.ink, borderRadius:20, padding:'8px 18px', fontSize:13, fontWeight:700, cursor:'pointer' }}>{t.label}</button>
+        ))}
+      </div>
+
+      {tab==='resumo' && <CfResumo contas={contas} lancs={lancs} dividas={dividas} setTab={setTab} />}
+      {tab==='lancamentos' && <CfLancamentos lancs={lancs} contas={contas} cats={cats} loading={lancQ.loading} onChange={lancQ.refetch} contaNome={contaNome} />}
+      {tab==='contas' && <CfContas contas={contas} loading={contasQ.loading} onChange={() => { contasQ.refetch(); }} />}
+      {tab==='dividas' && <CfDividas dividas={dividas} contas={contas} cats={cats} loading={divQ.loading} onChange={() => { divQ.refetch(); lancQ.refetch(); }} contaNome={contaNome} />}
+    </div>
+  );
+};
+
+const CfResumo = ({ contas, lancs, dividas, setTab }) => {
+  const saldoContas = contas.filter(c => c.ativo).reduce((s,c) => s + cfNum(c.saldo_atual), 0);
+  const aReceber = lancs.filter(l => l.tipo==='entrada' && l.status==='previsto').reduce((s,l) => s + cfNum(l.valor), 0);
+  const aPagar   = lancs.filter(l => l.tipo==='saida'   && l.status==='previsto').reduce((s,l) => s + cfNum(l.valor), 0);
+  const divAberto = dividas.filter(d => d.status==='aberta').reduce((s,d) => s + cfNum(d.valor_total), 0);
+  const projecao = saldoContas + aReceber - aPagar;
+
+  // Próximos vencimentos: lançamentos previstos com vencimento + dívidas abertas.
+  const venc = [];
+  lancs.filter(l => l.status==='previsto' && l.vencimento).forEach(l => venc.push({ data:l.vencimento, desc:l.descricao, valor:cfNum(l.valor), tipo:l.tipo }));
+  dividas.filter(d => d.status==='aberta' && d.proximo_vencimento).forEach(d => venc.push({ data:d.proximo_vencimento, desc:'Dívida: '+d.credor, valor:cfNum(d.valor_parcela || d.valor_total), tipo:'saida' }));
+  venc.sort((a,b) => (a.data||'').localeCompare(b.data||''));
+  const proximos = venc.slice(0, 12);
+
+  return (
+    <div>
+      <div style={{ display:'grid', gridTemplateColumns:'repeat(auto-fit,minmax(190px,1fr))', gap:16, marginBottom:20 }}>
+        <KPICard title="Saldo em contas" value={dinheiro(saldoContas)} sub="contas ativas" trend="" color={C.p3} />
+        <KPICard title="A receber" value={dinheiro(aReceber)} sub="entradas previstas" trend="" color={C.p6} />
+        <KPICard title="A pagar" value={dinheiro(aPagar)} sub="saídas previstas" trend="" color={C.p1} />
+        <KPICard title="Dívidas em aberto" value={dinheiro(divAberto)} sub="total devido" trend="" color={C.p4} />
+        <KPICard title="Saldo projetado" value={dinheiro(projecao)} sub="saldo + a receber − a pagar" trend="" color={C.p5} />
+      </div>
+      <div style={cfCard}>
+        <div style={{ fontWeight:700, marginBottom:14, color:C.ink }}>📅 Próximos vencimentos</div>
+        {proximos.length === 0 && <div style={{ color:C.muted, fontSize:13 }}>Nada previsto. Lance contas a pagar/receber na aba <b>Lançamentos</b> ou cadastre <b>Dívidas</b>.</div>}
+        {proximos.map((v,i) => (
+          <div key={i} style={{ display:'flex', alignItems:'center', gap:12, padding:'10px 0', borderBottom:'1px solid '+C.border }}>
+            <div style={{ width:90, fontSize:12, color:C.muted }}>{cfData(v.data)}</div>
+            <div style={{ flex:1, minWidth:0, fontSize:13, color:C.ink, overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap' }}>{v.desc}</div>
+            <div style={{ fontWeight:700, fontSize:13, color:v.tipo==='saida'?C.p4:C.p6 }}>{v.tipo==='saida'?'− ':'+ '}{dinheiro(v.valor)}</div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+};
+
+const CfContas = ({ contas, loading, onChange }) => {
+  const vazio = { banco:'', apelido:'', agencia:'', conta:'', tipo:'corrente', saldo_atual:'', saldo_em:cfHojeISO() };
+  const [form, setForm] = useState(vazio);
+  const [editId, setEditId] = useState(null);
+  const [saving, setSaving] = useState(false);
+  const set = (k,v) => setForm(f => ({ ...f, [k]:v }));
+
+  const salvar = async () => {
+    if (!form.banco.trim()) { alert('Informe o banco.'); return; }
+    setSaving(true);
+    const payload = {
+      banco: form.banco.trim(), apelido: form.apelido.trim() || null,
+      agencia: form.agencia.trim() || null, conta: form.conta.trim() || null,
+      tipo: form.tipo, saldo_atual: cfNum(form.saldo_atual),
+      saldo_em: form.saldo_em || null,
+    };
+    try {
+      if (editId) { const { error } = await supa.from('cf_contas').update(payload).eq('id', editId); if (error) throw error; }
+      else { const { error } = await supa.from('cf_contas').insert(payload); if (error) throw error; }
+      setForm(vazio); setEditId(null); onChange();
+    } catch (e) { alert('Erro ao salvar conta: ' + (e.message || 'tente de novo')); }
+    setSaving(false);
+  };
+  const editar = (c) => { setEditId(c.id); setForm({ banco:c.banco||'', apelido:c.apelido||'', agencia:c.agencia||'', conta:c.conta||'', tipo:c.tipo||'corrente', saldo_atual:c.saldo_atual ?? '', saldo_em:c.saldo_em || cfHojeISO() }); };
+  const cancelar = () => { setEditId(null); setForm(vazio); };
+  const alternar = async (c) => { try { await supa.from('cf_contas').update({ ativo: !c.ativo }).eq('id', c.id); onChange(); } catch(e){ console.warn(e); } };
+  const excluir = async (c) => { if (!confirm('Excluir a conta "'+(c.apelido||c.banco)+'"? Os lançamentos ligados a ela ficam sem conta.')) return; try { await supa.from('cf_contas').delete().eq('id', c.id); onChange(); } catch(e){ alert('Erro ao excluir: '+(e.message||'')); } };
+
+  return (
+    <div>
+      <div style={{ ...cfCard, marginBottom:20 }}>
+        <div style={{ fontWeight:700, marginBottom:16, color:C.ink }}>{editId?'✏️ Editar conta':'🏦 Nova conta bancária'}</div>
+        <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr 1fr', gap:12, marginBottom:12 }}>
+          <div><div style={cfLabel}>Banco *</div><input value={form.banco} onChange={e=>set('banco',e.target.value)} placeholder="Banco do Brasil" style={cfInput} /></div>
+          <div><div style={cfLabel}>Apelido</div><input value={form.apelido} onChange={e=>set('apelido',e.target.value)} placeholder="BB Principal" style={cfInput} /></div>
+          <div><div style={cfLabel}>Tipo</div><select value={form.tipo} onChange={e=>set('tipo',e.target.value)} style={cfInput}><option value="corrente">Corrente</option><option value="poupanca">Poupança</option><option value="outro">Outro</option></select></div>
+        </div>
+        <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr 1fr 1fr', gap:12, marginBottom:14 }}>
+          <div><div style={cfLabel}>Agência</div><input value={form.agencia} onChange={e=>set('agencia',e.target.value)} style={cfInput} /></div>
+          <div><div style={cfLabel}>Conta</div><input value={form.conta} onChange={e=>set('conta',e.target.value)} style={cfInput} /></div>
+          <div><div style={cfLabel}>Saldo atual (R$)</div><input type="number" step="0.01" value={form.saldo_atual} onChange={e=>set('saldo_atual',e.target.value)} style={cfInput} /></div>
+          <div><div style={cfLabel}>Saldo em</div><input type="date" value={form.saldo_em} onChange={e=>set('saldo_em',e.target.value)} style={cfInput} /></div>
+        </div>
+        <div style={{ display:'flex', gap:8 }}>
+          <button disabled={saving} onClick={salvar} style={cfBtn(C.p1)}>{saving?'Salvando...':(editId?'Salvar alterações':'+ Cadastrar conta')}</button>
+          {editId && <button onClick={cancelar} style={cfBtn('none', C.ink)}>Cancelar</button>}
+        </div>
+      </div>
+      <div style={cfCard}>
+        <div style={{ fontWeight:700, marginBottom:16, color:C.ink }}>Contas cadastradas</div>
+        {loading && <div style={{ color:C.muted, fontSize:13 }}>Carregando...</div>}
+        {!loading && contas.length===0 && <div style={{ color:C.muted, fontSize:13 }}>Nenhuma conta ainda. Na Fase 2, a conta do Banco do Brasil preenche o saldo sozinha.</div>}
+        {contas.map(c => (
+          <div key={c.id} style={{ display:'flex', alignItems:'flex-start', gap:12, padding:'14px 0', borderBottom:'1px solid '+C.border }}>
+            <div style={{ fontSize:24 }}>{c.provider==='bb'?'🟡':'🏦'}</div>
+            <div style={{ flex:1, minWidth:0 }}>
+              <div style={{ fontWeight:700, fontSize:14, color:c.ativo?C.ink:C.muted }}>{c.apelido || c.banco}{!c.ativo?' (inativa)':''}</div>
+              <div style={{ fontSize:12, color:C.muted, marginTop:2 }}>{c.banco} · {c.tipo}{c.agencia?(' · Ag '+c.agencia):''}{c.conta?(' · Cc '+c.conta):''}</div>
+              <div style={{ fontSize:12, color:C.muted, marginTop:4 }}>Saldo: <b style={{ color:C.ink }}>{dinheiro(cfNum(c.saldo_atual))}</b>{c.saldo_em?(' em '+cfData(c.saldo_em)):''}{c.provider==='bb'?' · via BB':''}</div>
+            </div>
+            <div style={{ display:'flex', gap:6, flexShrink:0 }}>
+              <button onClick={()=>editar(c)} style={cfMiniBtn()}>✏️ Editar</button>
+              <button onClick={()=>alternar(c)} style={cfMiniBtn(c.ativo?(C.p7+'33'):(C.p6+'33'), c.ativo?'#b8860b':C.p6, 'none')}>{c.ativo?'Desativar':'Ativar'}</button>
+              <button onClick={()=>excluir(c)} style={cfMiniBtn(C.p4+'22', C.p4, 'none')}>Excluir</button>
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+};
+
+const CfLancamentos = ({ lancs, contas, cats, loading, onChange, contaNome }) => {
+  const vazio = { data:cfHojeISO(), tipo:'saida', valor:'', descricao:'', categoria:'', quem:'', conta_id:'', status:'previsto', vencimento:'', conta_fixa:false, observacao:'' };
+  const [form, setForm] = useState(vazio);
+  const [editId, setEditId] = useState(null);
+  const [saving, setSaving] = useState(false);
+  const [fMes, setFMes] = useState('');       // YYYY-MM
+  const [fTipo, setFTipo] = useState('todos');
+  const [fStatus, setFStatus] = useState('todos');
+  const set = (k,v) => setForm(f => ({ ...f, [k]:v }));
+
+  const catsDoTipo = cats.filter(c => c.tipo==='ambos' || c.tipo===form.tipo);
+
+  const salvar = async () => {
+    if (!form.descricao.trim()) { alert('Informe a descrição.'); return; }
+    if (cfNum(form.valor) <= 0) { alert('Informe um valor maior que zero.'); return; }
+    setSaving(true);
+    const payload = {
+      data: form.data || cfHojeISO(), tipo: form.tipo, valor: cfNum(form.valor),
+      descricao: form.descricao.trim(), categoria: form.categoria || null,
+      quem: form.quem.trim() || null, conta_id: form.conta_id ? Number(form.conta_id) : null,
+      status: form.status, vencimento: form.vencimento || null,
+      conta_fixa: !!form.conta_fixa, observacao: form.observacao.trim() || null,
+    };
+    try {
+      if (editId) { const { error } = await supa.from('cf_lancamentos').update(payload).eq('id', editId); if (error) throw error; }
+      else {
+        let uid = null; try { uid = (await supa.auth.getUser()).data.user?.id || null; } catch(_){}
+        const { error } = await supa.from('cf_lancamentos').insert({ ...payload, created_by: uid }); if (error) throw error;
+      }
+      setForm(vazio); setEditId(null); onChange();
+    } catch (e) { alert('Erro ao salvar lançamento: ' + (e.message || 'tente de novo')); }
+    setSaving(false);
+  };
+  const editar = (l) => { setEditId(l.id); setForm({ data:l.data||cfHojeISO(), tipo:l.tipo, valor:l.valor ?? '', descricao:l.descricao||'', categoria:l.categoria||'', quem:l.quem||'', conta_id:l.conta_id||'', status:l.status, vencimento:l.vencimento||'', conta_fixa:!!l.conta_fixa, observacao:l.observacao||'' }); window.scrollTo({ top:0, behavior:'smooth' }); };
+  const cancelar = () => { setEditId(null); setForm(vazio); };
+  const alternarStatus = async (l) => { try { await supa.from('cf_lancamentos').update({ status: l.status==='previsto'?'realizado':'previsto' }).eq('id', l.id); onChange(); } catch(e){ console.warn(e); } };
+  const excluir = async (l) => { if (!confirm('Excluir este lançamento?')) return; try { await supa.from('cf_lancamentos').delete().eq('id', l.id); onChange(); } catch(e){ alert('Erro ao excluir: '+(e.message||'')); } };
+
+  const filtrados = lancs.filter(l =>
+    (fTipo==='todos' || l.tipo===fTipo) &&
+    (fStatus==='todos' || l.status===fStatus) &&
+    (!fMes || (l.data||'').slice(0,7)===fMes)
+  );
+  const somaEnt = filtrados.filter(l=>l.tipo==='entrada').reduce((s,l)=>s+cfNum(l.valor),0);
+  const somaSai = filtrados.filter(l=>l.tipo==='saida').reduce((s,l)=>s+cfNum(l.valor),0);
+
+  return (
+    <div>
+      <div style={{ ...cfCard, marginBottom:20 }}>
+        <div style={{ fontWeight:700, marginBottom:16, color:C.ink }}>{editId?'✏️ Editar lançamento':'📒 Novo lançamento'}</div>
+        <div style={{ display:'grid', gridTemplateColumns:'130px 130px 1fr 150px', gap:12, marginBottom:12 }}>
+          <div><div style={cfLabel}>Data</div><input type="date" value={form.data} onChange={e=>set('data',e.target.value)} style={cfInput} /></div>
+          <div><div style={cfLabel}>Tipo</div><select value={form.tipo} onChange={e=>set('tipo',e.target.value)} style={cfInput}><option value="saida">Saída</option><option value="entrada">Entrada</option></select></div>
+          <div><div style={cfLabel}>Descrição *</div><input value={form.descricao} onChange={e=>set('descricao',e.target.value)} placeholder="Ex.: Compra de tinta" style={cfInput} /></div>
+          <div><div style={cfLabel}>Valor (R$) *</div><input type="number" step="0.01" value={form.valor} onChange={e=>set('valor',e.target.value)} style={cfInput} /></div>
+        </div>
+        <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr 1fr', gap:12, marginBottom:12 }}>
+          <div><div style={cfLabel}>Categoria</div><select value={form.categoria} onChange={e=>set('categoria',e.target.value)} style={cfInput}><option value="">—</option>{catsDoTipo.map(c=><option key={c.id} value={c.nome}>{c.nome}</option>)}</select></div>
+          <div><div style={cfLabel}>Quem (cliente/fornecedor)</div><input value={form.quem} onChange={e=>set('quem',e.target.value)} style={cfInput} /></div>
+          <div><div style={cfLabel}>Conta</div><select value={form.conta_id} onChange={e=>set('conta_id',e.target.value)} style={cfInput}><option value="">—</option>{contas.map(c=><option key={c.id} value={c.id}>{c.apelido||c.banco}</option>)}</select></div>
+        </div>
+        <div style={{ display:'grid', gridTemplateColumns:'150px 150px 1fr', gap:12, marginBottom:14, alignItems:'end' }}>
+          <div><div style={cfLabel}>Status</div><select value={form.status} onChange={e=>set('status',e.target.value)} style={cfInput}><option value="previsto">Previsto</option><option value="realizado">Realizado</option></select></div>
+          <div><div style={cfLabel}>Vencimento</div><input type="date" value={form.vencimento} onChange={e=>set('vencimento',e.target.value)} style={cfInput} /></div>
+          <label style={{ display:'flex', alignItems:'center', gap:8, fontSize:13, color:C.ink, cursor:'pointer', paddingBottom:8 }}><input type="checkbox" checked={form.conta_fixa} onChange={e=>set('conta_fixa',e.target.checked)} /> Conta fixa (se repete todo mês)</label>
+        </div>
+        <div style={{ display:'flex', gap:8 }}>
+          <button disabled={saving} onClick={salvar} style={cfBtn(C.p1)}>{saving?'Salvando...':(editId?'Salvar alterações':'+ Lançar')}</button>
+          {editId && <button onClick={cancelar} style={cfBtn('none', C.ink)}>Cancelar</button>}
+        </div>
+      </div>
+
+      <div style={cfCard}>
+        <div style={{ display:'flex', alignItems:'center', gap:10, marginBottom:14, flexWrap:'wrap' }}>
+          <div style={{ fontWeight:700, color:C.ink }}>Lançamentos</div>
+          <div style={{ flex:1 }} />
+          <input type="month" value={fMes} onChange={e=>setFMes(e.target.value)} style={{ ...cfInput, width:150 }} />
+          <select value={fTipo} onChange={e=>setFTipo(e.target.value)} style={{ ...cfInput, width:120 }}><option value="todos">Todos</option><option value="entrada">Entradas</option><option value="saida">Saídas</option></select>
+          <select value={fStatus} onChange={e=>setFStatus(e.target.value)} style={{ ...cfInput, width:130 }}><option value="todos">Todos status</option><option value="previsto">Previsto</option><option value="realizado">Realizado</option></select>
+        </div>
+        <div style={{ display:'flex', gap:16, marginBottom:12, fontSize:13 }}>
+          <span style={{ color:C.p6, fontWeight:700 }}>Entradas: {dinheiro(somaEnt)}</span>
+          <span style={{ color:C.p4, fontWeight:700 }}>Saídas: {dinheiro(somaSai)}</span>
+          <span style={{ color:C.ink, fontWeight:700 }}>Saldo: {dinheiro(somaEnt - somaSai)}</span>
+        </div>
+        {loading && <div style={{ color:C.muted, fontSize:13 }}>Carregando...</div>}
+        {!loading && filtrados.length===0 && <div style={{ color:C.muted, fontSize:13 }}>Nenhum lançamento{fMes||fTipo!=='todos'||fStatus!=='todos'?' com esses filtros':''}.</div>}
+        {filtrados.map(l => (
+          <div key={l.id} style={{ display:'flex', alignItems:'center', gap:12, padding:'12px 0', borderBottom:'1px solid '+C.border }}>
+            <div style={{ width:76, fontSize:12, color:C.muted }}>{cfData(l.data)}</div>
+            <div style={{ flex:1, minWidth:0 }}>
+              <div style={{ fontSize:13, color:C.ink, fontWeight:600 }}>{l.descricao}{l.conta_fixa?' 🔁':''}</div>
+              <div style={{ fontSize:11, color:C.muted, marginTop:2 }}>{[l.categoria, l.quem, l.conta_id?contaNome(l.conta_id):null].filter(Boolean).join(' · ') || '—'}{l.vencimento?(' · vence '+cfData(l.vencimento)):''}</div>
+            </div>
+            <div style={{ textAlign:'right', minWidth:110 }}>
+              <div style={{ fontWeight:700, fontSize:14, color:l.tipo==='saida'?C.p4:C.p6 }}>{l.tipo==='saida'?'− ':'+ '}{dinheiro(cfNum(l.valor))}</div>
+              <button onClick={()=>alternarStatus(l)} title="Clique para alternar" style={{ ...cfMiniBtn(l.status==='realizado'?(C.p6+'22'):(C.p7+'33'), l.status==='realizado'?C.p6:'#b8860b', 'none'), marginTop:4, padding:'2px 8px' }}>{CF_STATUS_LABEL[l.status]}</button>
+            </div>
+            <div style={{ display:'flex', gap:6, flexShrink:0 }}>
+              <button onClick={()=>editar(l)} style={cfMiniBtn()}>✏️</button>
+              <button onClick={()=>excluir(l)} style={cfMiniBtn(C.p4+'22', C.p4, 'none')}>🗑️</button>
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+};
+
+const CfDividas = ({ dividas, contas, cats, loading, onChange, contaNome }) => {
+  const vazio = { credor:'', descricao:'', valor_total:'', parcelas:'1', valor_parcela:'', dia_vencimento:'', proximo_vencimento:'', categoria:'', conta_id:'', observacao:'' };
+  const [form, setForm] = useState(vazio);
+  const [editId, setEditId] = useState(null);
+  const [saving, setSaving] = useState(false);
+  const set = (k,v) => setForm(f => ({ ...f, [k]:v }));
+  const catsSaida = cats.filter(c => c.tipo==='ambos' || c.tipo==='saida');
+
+  const salvar = async () => {
+    if (!form.credor.trim()) { alert('Informe o credor (a quem se deve).'); return; }
+    setSaving(true);
+    const payload = {
+      credor: form.credor.trim(), descricao: form.descricao.trim() || null,
+      valor_total: cfNum(form.valor_total), parcelas: Math.max(1, parseInt(form.parcelas,10)||1),
+      valor_parcela: form.valor_parcela ? cfNum(form.valor_parcela) : null,
+      dia_vencimento: form.dia_vencimento ? Math.min(31, Math.max(1, parseInt(form.dia_vencimento,10)||0)) || null : null,
+      proximo_vencimento: form.proximo_vencimento || null,
+      categoria: form.categoria || null, conta_id: form.conta_id ? Number(form.conta_id) : null,
+      observacao: form.observacao.trim() || null,
+    };
+    try {
+      if (editId) { const { error } = await supa.from('cf_dividas').update(payload).eq('id', editId); if (error) throw error; }
+      else { const { error } = await supa.from('cf_dividas').insert(payload); if (error) throw error; }
+      setForm(vazio); setEditId(null); onChange();
+    } catch (e) { alert('Erro ao salvar dívida: ' + (e.message || 'tente de novo')); }
+    setSaving(false);
+  };
+  const editar = (d) => { setEditId(d.id); setForm({ credor:d.credor||'', descricao:d.descricao||'', valor_total:d.valor_total ?? '', parcelas:String(d.parcelas||1), valor_parcela:d.valor_parcela ?? '', dia_vencimento:d.dia_vencimento ?? '', proximo_vencimento:d.proximo_vencimento||'', categoria:d.categoria||'', conta_id:d.conta_id||'', observacao:d.observacao||'' }); window.scrollTo({ top:0, behavior:'smooth' }); };
+  const cancelar = () => { setEditId(null); setForm(vazio); };
+  const alternar = async (d) => { try { await supa.from('cf_dividas').update({ status: d.status==='aberta'?'quitada':'aberta' }).eq('id', d.id); onChange(); } catch(e){ console.warn(e); } };
+  const excluir = async (d) => { if (!confirm('Excluir a dívida com "'+d.credor+'"?')) return; try { await supa.from('cf_dividas').delete().eq('id', d.id); onChange(); } catch(e){ alert('Erro ao excluir: '+(e.message||'')); } };
+
+  const abertas = dividas.filter(d => d.status==='aberta');
+  const totalAberto = abertas.reduce((s,d)=>s+cfNum(d.valor_total),0);
+
+  return (
+    <div>
+      <div style={{ ...cfCard, marginBottom:20 }}>
+        <div style={{ fontWeight:700, marginBottom:16, color:C.ink }}>{editId?'✏️ Editar dívida':'📉 Nova dívida'}</div>
+        <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr', gap:12, marginBottom:12 }}>
+          <div><div style={cfLabel}>Credor (a quem se deve) *</div><input value={form.credor} onChange={e=>set('credor',e.target.value)} placeholder="Ex.: Banco do Brasil, Fornecedor X" style={cfInput} /></div>
+          <div><div style={cfLabel}>Descrição</div><input value={form.descricao} onChange={e=>set('descricao',e.target.value)} placeholder="Ex.: Financiamento da van" style={cfInput} /></div>
+        </div>
+        <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr 1fr 1fr', gap:12, marginBottom:12 }}>
+          <div><div style={cfLabel}>Valor total (R$)</div><input type="number" step="0.01" value={form.valor_total} onChange={e=>set('valor_total',e.target.value)} style={cfInput} /></div>
+          <div><div style={cfLabel}>Parcelas</div><input type="number" min="1" value={form.parcelas} onChange={e=>set('parcelas',e.target.value)} style={cfInput} /></div>
+          <div><div style={cfLabel}>Valor da parcela (R$)</div><input type="number" step="0.01" value={form.valor_parcela} onChange={e=>set('valor_parcela',e.target.value)} style={cfInput} /></div>
+          <div><div style={cfLabel}>Dia do vencimento</div><input type="number" min="1" max="31" value={form.dia_vencimento} onChange={e=>set('dia_vencimento',e.target.value)} style={cfInput} /></div>
+        </div>
+        <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr 1fr', gap:12, marginBottom:14 }}>
+          <div><div style={cfLabel}>Próximo vencimento</div><input type="date" value={form.proximo_vencimento} onChange={e=>set('proximo_vencimento',e.target.value)} style={cfInput} /></div>
+          <div><div style={cfLabel}>Categoria</div><select value={form.categoria} onChange={e=>set('categoria',e.target.value)} style={cfInput}><option value="">—</option>{catsSaida.map(c=><option key={c.id} value={c.nome}>{c.nome}</option>)}</select></div>
+          <div><div style={cfLabel}>Conta (de onde paga)</div><select value={form.conta_id} onChange={e=>set('conta_id',e.target.value)} style={cfInput}><option value="">—</option>{contas.map(c=><option key={c.id} value={c.id}>{c.apelido||c.banco}</option>)}</select></div>
+        </div>
+        <div style={{ marginBottom:14 }}><div style={cfLabel}>Observação</div><input value={form.observacao} onChange={e=>set('observacao',e.target.value)} style={cfInput} /></div>
+        <div style={{ display:'flex', gap:8 }}>
+          <button disabled={saving} onClick={salvar} style={cfBtn(C.p1)}>{saving?'Salvando...':(editId?'Salvar alterações':'+ Cadastrar dívida')}</button>
+          {editId && <button onClick={cancelar} style={cfBtn('none', C.ink)}>Cancelar</button>}
+        </div>
+      </div>
+      <div style={cfCard}>
+        <div style={{ display:'flex', alignItems:'center', marginBottom:16 }}>
+          <div style={{ fontWeight:700, color:C.ink }}>Dívidas</div>
+          <div style={{ flex:1 }} />
+          <div style={{ fontSize:13, color:C.p4, fontWeight:700 }}>Em aberto: {dinheiro(totalAberto)}</div>
+        </div>
+        {loading && <div style={{ color:C.muted, fontSize:13 }}>Carregando...</div>}
+        {!loading && dividas.length===0 && <div style={{ color:C.muted, fontSize:13 }}>Nenhuma dívida cadastrada.</div>}
+        {dividas.map(d => (
+          <div key={d.id} style={{ display:'flex', alignItems:'flex-start', gap:12, padding:'14px 0', borderBottom:'1px solid '+C.border, opacity:d.status==='quitada'?0.6:1 }}>
+            <div style={{ flex:1, minWidth:0 }}>
+              <div style={{ fontWeight:700, fontSize:14, color:C.ink }}>{d.credor}{d.status==='quitada'?' ✓ quitada':''}</div>
+              <div style={{ fontSize:12, color:C.muted, marginTop:2 }}>{d.descricao || '—'}{d.conta_id?(' · paga de '+contaNome(d.conta_id)):''}</div>
+              <div style={{ fontSize:12, color:C.muted, marginTop:4 }}>
+                <b style={{ color:C.ink }}>{dinheiro(cfNum(d.valor_total))}</b>
+                {d.parcelas>1?(' em '+d.parcelas+'x'+(d.valor_parcela?(' de '+dinheiro(cfNum(d.valor_parcela))):'')):''}
+                {d.proximo_vencimento?(' · próx. '+cfData(d.proximo_vencimento)):(d.dia_vencimento?(' · vence dia '+d.dia_vencimento):'')}
+              </div>
+            </div>
+            <div style={{ display:'flex', gap:6, flexShrink:0 }}>
+              <button onClick={()=>editar(d)} style={cfMiniBtn()}>✏️ Editar</button>
+              <button onClick={()=>alternar(d)} style={cfMiniBtn(d.status==='aberta'?(C.p6+'22'):(C.p7+'33'), d.status==='aberta'?C.p6:'#b8860b', 'none')}>{d.status==='aberta'?'Quitar':'Reabrir'}</button>
+              <button onClick={()=>excluir(d)} style={cfMiniBtn(C.p4+'22', C.p4, 'none')}>Excluir</button>
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+};
+
 const PAGES_DEF = [
   { id:'dashboard', icon:'📊', label:'Dashboard', section:'PRINCIPAL', component:<Dashboard /> },
   { id:'avisos', icon:'📢', label:'Avisos / Notificacoes', section:'PRINCIPAL', component:<Avisos /> },
@@ -10380,6 +10759,7 @@ const PAGES_DEF = [
   { id:'marketing', icon:'📣', label:'Marketing / Ads', section:'LOJA', component:<MarketingPage /> },
   { id:'moderacao', icon:'🛡️', label:'Moderação', section:'PRINCIPAL', component:<Moderacao /> },
   { id:'posts-pendentes', icon:'⏳', label:'Posts pendentes', section:'PRINCIPAL', badgeKey:'postsPendentes', component:<PostsModeracao /> },
+  { id:'cashflow', icon:'💰', label:'Fluxo de Caixa', section:'DADOS', component:<FluxoDeCaixa /> },
   { id:'uso', icon:'📊', label:'Uso do app', section:'DADOS', component:<UsoDoApp /> },
   { id:'compras', icon:'💳', label:'Compras no app', section:'DADOS', component:<ComprasApp /> },
   { id:'analytics', icon:'📈', label:'Analytics', section:'DADOS', component:<Analytics /> },
