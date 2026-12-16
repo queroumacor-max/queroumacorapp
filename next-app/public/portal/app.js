@@ -20807,6 +20807,1316 @@ const Oportunidades = () => {
     }, "Apagar")));
   })));
 };
+
+// ============================================================
+// Fluxo de Caixa — contas bancárias (saldo), lançamentos
+// (entradas/saídas, previsto/realizado) e dívidas. Fase 1: tudo
+// manual. Fase 2 (import automático do BB) pluga via provider/
+// origem='bb' + external_id (já previstos no schema). Tabelas em
+// migrations/2026-12-16-cashflow.sql. RLS só admin do portal.
+// ============================================================
+const cfNum = x => {
+  const n = Number(x);
+  return isFinite(n) ? n : 0;
+};
+const cfHojeISO = () => new Date().toLocaleDateString('en-CA'); // YYYY-MM-DD local
+const cfData = d => d ? new Date(d + 'T00:00:00').toLocaleDateString('pt-BR', {
+  day: '2-digit',
+  month: '2-digit',
+  year: 'numeric'
+}) : '—';
+const CF_TIPO_LABEL = {
+  entrada: 'Entrada',
+  saida: 'Saída'
+};
+const CF_STATUS_LABEL = {
+  previsto: 'Previsto',
+  realizado: 'Realizado'
+};
+const cfInput = {
+  width: '100%',
+  padding: '8px 12px',
+  borderRadius: 8,
+  border: '1px solid ' + C.border,
+  fontSize: 13,
+  outline: 'none',
+  fontFamily: 'DM Sans, sans-serif',
+  boxSizing: 'border-box'
+};
+const cfLabel = {
+  fontSize: 12,
+  color: C.muted,
+  marginBottom: 4
+};
+const cfCard = {
+  background: C.white,
+  borderRadius: 16,
+  padding: 20,
+  boxShadow: '0 2px 12px rgba(0,0,0,0.06)'
+};
+const cfBtn = (bg, fg) => ({
+  padding: '10px 20px',
+  background: bg,
+  color: fg || '#fff',
+  border: 'none',
+  borderRadius: 10,
+  fontSize: 14,
+  fontWeight: 700,
+  cursor: 'pointer'
+});
+const cfMiniBtn = (bg, fg, bd) => ({
+  background: bg || 'none',
+  border: bd || '1px solid ' + C.border,
+  borderRadius: 8,
+  padding: '4px 10px',
+  fontSize: 11,
+  fontWeight: 600,
+  cursor: 'pointer',
+  color: fg || C.ink
+});
+const CF_LANC_LIMITE = 1000; // teto da lista de lançamentos; o Resumo usa consulta própria de previstos (sem teto).
+
+const cfTableMissing = error => {
+  if (!error) return false;
+  const txt = (error.message || '') + ' ' + (error.code || '');
+  // 42P01 = relation não existe; PGRST205 = PostgREST não achou a tabela no
+  // schema cache (resposta real do Supabase pra tabela ausente).
+  return /cf_(contas|lancamentos|dividas|categorias)/i.test(txt) && /does not exist|42P01|PGRST205|schema cache/i.test(txt);
+};
+const CfTabela = ({
+  error
+}) => /*#__PURE__*/React.createElement("div", {
+  style: cfCard
+}, /*#__PURE__*/React.createElement("div", {
+  style: {
+    fontWeight: 700,
+    marginBottom: 8,
+    color: C.ink
+  }
+}, "\uD83D\uDCB0 Fluxo de Caixa"), /*#__PURE__*/React.createElement("div", {
+  style: {
+    fontSize: 13,
+    color: C.muted
+  }
+}, "As tabelas do fluxo de caixa ainda n\xE3o existem. Rode a migration ", /*#__PURE__*/React.createElement("code", null, "migrations/2026-12-16-cashflow.sql"), " no SQL Editor do Supabase (projeto da Cali Colors). Depois recarregue esta tela."));
+const FluxoDeCaixa = () => {
+  const [tab, setTab] = useState('resumo');
+  const contasQ = useSupabaseQuery(sb => sb.from('cf_contas').select('*').order('ordem').order('banco'), []);
+  const catsQ = useSupabaseQuery(sb => sb.from('cf_categorias').select('*').order('tipo').order('ordem'), []);
+  const lancQ = useSupabaseQuery(sb => sb.from('cf_lancamentos').select('*').order('data', {
+    ascending: false
+  }).order('id', {
+    ascending: false
+  }).limit(CF_LANC_LIMITE), []);
+  // Resumo: somas de "a receber/a pagar" vêm desta consulta de previstos SEM
+  // teto (previstos são poucos — itens em aberto), não da lista acima que é
+  // capada em CF_LANC_LIMITE. Senão os KPIs subestimariam ao passar do teto.
+  const previstosQ = useSupabaseQuery(sb => sb.from('cf_lancamentos').select('tipo,valor,vencimento,descricao').eq('status', 'previsto'), []);
+  const divQ = useSupabaseQuery(sb => sb.from('cf_dividas').select('*').order('status').order('proximo_vencimento'), []);
+  const anyErr = contasQ.error || lancQ.error || divQ.error || catsQ.error || previstosQ.error;
+  if (cfTableMissing(anyErr)) return /*#__PURE__*/React.createElement(CfTabela, {
+    error: anyErr
+  });
+  const contas = contasQ.data || [];
+  const cats = catsQ.data || [];
+  const lancs = lancQ.data || [];
+  const dividas = divQ.data || [];
+  const previstos = previstosQ.data || [];
+  const contaNome = id => {
+    const c = contas.find(x => x.id === id);
+    return c ? c.apelido || c.banco : '—';
+  };
+  const recarregarLanc = () => {
+    lancQ.refetch();
+    previstosQ.refetch();
+  };
+  const TABS = [{
+    k: 'resumo',
+    label: '📊 Resumo'
+  }, {
+    k: 'lancamentos',
+    label: '📒 Lançamentos'
+  }, {
+    k: 'contas',
+    label: '🏦 Contas'
+  }, {
+    k: 'dividas',
+    label: '📉 Dívidas'
+  }];
+  return /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("div", {
+    style: {
+      display: 'flex',
+      gap: 8,
+      marginBottom: 20,
+      flexWrap: 'wrap'
+    }
+  }, TABS.map(t => /*#__PURE__*/React.createElement("button", {
+    key: t.k,
+    onClick: () => setTab(t.k),
+    style: {
+      border: '1px solid ' + (tab === t.k ? C.p1 : C.border),
+      background: tab === t.k ? C.p1 : 'transparent',
+      color: tab === t.k ? '#fff' : C.ink,
+      borderRadius: 20,
+      padding: '8px 18px',
+      fontSize: 13,
+      fontWeight: 700,
+      cursor: 'pointer'
+    }
+  }, t.label))), tab === 'resumo' && /*#__PURE__*/React.createElement(CfResumo, {
+    contas: contas,
+    previstos: previstos,
+    dividas: dividas,
+    setTab: setTab
+  }), tab === 'lancamentos' && /*#__PURE__*/React.createElement(CfLancamentos, {
+    lancs: lancs,
+    noTeto: lancs.length >= CF_LANC_LIMITE,
+    contas: contas,
+    cats: cats,
+    loading: lancQ.loading,
+    onChange: recarregarLanc,
+    contaNome: contaNome
+  }), tab === 'contas' && /*#__PURE__*/React.createElement(CfContas, {
+    contas: contas,
+    loading: contasQ.loading,
+    onChange: () => {
+      contasQ.refetch();
+    }
+  }), tab === 'dividas' && /*#__PURE__*/React.createElement(CfDividas, {
+    dividas: dividas,
+    contas: contas,
+    cats: cats,
+    loading: divQ.loading,
+    onChange: () => {
+      divQ.refetch();
+      recarregarLanc();
+    },
+    contaNome: contaNome
+  }));
+};
+const CfResumo = ({
+  contas,
+  previstos,
+  dividas,
+  setTab
+}) => {
+  const saldoContas = contas.filter(c => c.ativo).reduce((s, c) => s + cfNum(c.saldo_atual), 0);
+  const aReceber = previstos.filter(l => l.tipo === 'entrada').reduce((s, l) => s + cfNum(l.valor), 0);
+  const aPagar = previstos.filter(l => l.tipo === 'saida').reduce((s, l) => s + cfNum(l.valor), 0);
+  const divAberto = dividas.filter(d => d.status === 'aberta').reduce((s, d) => s + cfNum(d.valor_total), 0);
+  const projecao = saldoContas + aReceber - aPagar;
+
+  // Valor do próximo pagamento de uma dívida: a parcela se informada; senão,
+  // se parcelada, uma estimativa (total/parcelas) pra não mostrar o total
+  // cheio como se fosse a saída do mês; senão o total.
+  const parcelaDivida = d => d.valor_parcela ? cfNum(d.valor_parcela) : d.parcelas > 1 ? cfNum(d.valor_total) / d.parcelas : cfNum(d.valor_total);
+
+  // Próximos vencimentos: lançamentos previstos com vencimento + dívidas abertas.
+  const venc = [];
+  previstos.filter(l => l.vencimento).forEach(l => venc.push({
+    data: l.vencimento,
+    desc: l.descricao,
+    valor: cfNum(l.valor),
+    tipo: l.tipo
+  }));
+  dividas.filter(d => d.status === 'aberta' && d.proximo_vencimento).forEach(d => venc.push({
+    data: d.proximo_vencimento,
+    desc: 'Dívida: ' + d.credor,
+    valor: parcelaDivida(d),
+    tipo: 'saida'
+  }));
+  venc.sort((a, b) => (a.data || '').localeCompare(b.data || ''));
+  const proximos = venc.slice(0, 12);
+  return /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("div", {
+    style: {
+      display: 'grid',
+      gridTemplateColumns: 'repeat(auto-fit,minmax(190px,1fr))',
+      gap: 16,
+      marginBottom: 20
+    }
+  }, /*#__PURE__*/React.createElement(KPICard, {
+    title: "Saldo em contas",
+    value: dinheiro(saldoContas),
+    sub: "contas ativas",
+    trend: "",
+    color: C.p3
+  }), /*#__PURE__*/React.createElement(KPICard, {
+    title: "A receber",
+    value: dinheiro(aReceber),
+    sub: "entradas previstas",
+    trend: "",
+    color: C.p6
+  }), /*#__PURE__*/React.createElement(KPICard, {
+    title: "A pagar",
+    value: dinheiro(aPagar),
+    sub: "sa\xEDdas previstas",
+    trend: "",
+    color: C.p1
+  }), /*#__PURE__*/React.createElement(KPICard, {
+    title: "D\xEDvidas em aberto",
+    value: dinheiro(divAberto),
+    sub: "total devido",
+    trend: "",
+    color: C.p4
+  }), /*#__PURE__*/React.createElement(KPICard, {
+    title: "Saldo projetado",
+    value: dinheiro(projecao),
+    sub: "saldo + a receber \u2212 a pagar",
+    trend: "",
+    color: C.p5
+  })), /*#__PURE__*/React.createElement("div", {
+    style: cfCard
+  }, /*#__PURE__*/React.createElement("div", {
+    style: {
+      fontWeight: 700,
+      marginBottom: 14,
+      color: C.ink
+    }
+  }, "\uD83D\uDCC5 Pr\xF3ximos vencimentos"), proximos.length === 0 && /*#__PURE__*/React.createElement("div", {
+    style: {
+      color: C.muted,
+      fontSize: 13
+    }
+  }, "Nada previsto. Lance contas a pagar/receber na aba ", /*#__PURE__*/React.createElement("b", null, "Lan\xE7amentos"), " ou cadastre ", /*#__PURE__*/React.createElement("b", null, "D\xEDvidas"), "."), proximos.map((v, i) => /*#__PURE__*/React.createElement("div", {
+    key: i,
+    style: {
+      display: 'flex',
+      alignItems: 'center',
+      gap: 12,
+      padding: '10px 0',
+      borderBottom: '1px solid ' + C.border
+    }
+  }, /*#__PURE__*/React.createElement("div", {
+    style: {
+      width: 90,
+      fontSize: 12,
+      color: C.muted
+    }
+  }, cfData(v.data)), /*#__PURE__*/React.createElement("div", {
+    style: {
+      flex: 1,
+      minWidth: 0,
+      fontSize: 13,
+      color: C.ink,
+      overflow: 'hidden',
+      textOverflow: 'ellipsis',
+      whiteSpace: 'nowrap'
+    }
+  }, v.desc), /*#__PURE__*/React.createElement("div", {
+    style: {
+      fontWeight: 700,
+      fontSize: 13,
+      color: v.tipo === 'saida' ? C.p4 : C.p6
+    }
+  }, v.tipo === 'saida' ? '− ' : '+ ', dinheiro(v.valor))))));
+};
+const CfContas = ({
+  contas,
+  loading,
+  onChange
+}) => {
+  const vazio = {
+    banco: '',
+    apelido: '',
+    agencia: '',
+    conta: '',
+    tipo: 'corrente',
+    saldo_atual: '',
+    saldo_em: cfHojeISO()
+  };
+  const [form, setForm] = useState(vazio);
+  const [editId, setEditId] = useState(null);
+  const [saving, setSaving] = useState(false);
+  const set = (k, v) => setForm(f => ({
+    ...f,
+    [k]: v
+  }));
+  const salvar = async () => {
+    if (!form.banco.trim()) {
+      alert('Informe o banco.');
+      return;
+    }
+    setSaving(true);
+    const payload = {
+      banco: form.banco.trim(),
+      apelido: form.apelido.trim() || null,
+      agencia: form.agencia.trim() || null,
+      conta: form.conta.trim() || null,
+      tipo: form.tipo,
+      saldo_atual: cfNum(form.saldo_atual),
+      saldo_em: form.saldo_em || null
+    };
+    try {
+      if (editId) {
+        const {
+          error
+        } = await supa.from('cf_contas').update(payload).eq('id', editId);
+        if (error) throw error;
+      } else {
+        const {
+          error
+        } = await supa.from('cf_contas').insert(payload);
+        if (error) throw error;
+      }
+      setForm(vazio);
+      setEditId(null);
+      onChange();
+    } catch (e) {
+      alert('Erro ao salvar conta: ' + (e.message || 'tente de novo'));
+    }
+    setSaving(false);
+  };
+  const editar = c => {
+    setEditId(c.id);
+    setForm({
+      banco: c.banco || '',
+      apelido: c.apelido || '',
+      agencia: c.agencia || '',
+      conta: c.conta || '',
+      tipo: c.tipo || 'corrente',
+      saldo_atual: c.saldo_atual ?? '',
+      saldo_em: c.saldo_em || cfHojeISO()
+    });
+  };
+  const cancelar = () => {
+    setEditId(null);
+    setForm(vazio);
+  };
+  const alternar = async c => {
+    try {
+      await supa.from('cf_contas').update({
+        ativo: !c.ativo
+      }).eq('id', c.id);
+      onChange();
+    } catch (e) {
+      console.warn(e);
+    }
+  };
+  const excluir = async c => {
+    if (!confirm('Excluir a conta "' + (c.apelido || c.banco) + '"? Os lançamentos ligados a ela ficam sem conta.')) return;
+    try {
+      await supa.from('cf_contas').delete().eq('id', c.id);
+      onChange();
+    } catch (e) {
+      alert('Erro ao excluir: ' + (e.message || ''));
+    }
+  };
+  return /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("div", {
+    style: {
+      ...cfCard,
+      marginBottom: 20
+    }
+  }, /*#__PURE__*/React.createElement("div", {
+    style: {
+      fontWeight: 700,
+      marginBottom: 16,
+      color: C.ink
+    }
+  }, editId ? '✏️ Editar conta' : '🏦 Nova conta bancária'), /*#__PURE__*/React.createElement("div", {
+    style: {
+      display: 'grid',
+      gridTemplateColumns: '1fr 1fr 1fr',
+      gap: 12,
+      marginBottom: 12
+    }
+  }, /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("div", {
+    style: cfLabel
+  }, "Banco *"), /*#__PURE__*/React.createElement("input", {
+    value: form.banco,
+    onChange: e => set('banco', e.target.value),
+    placeholder: "Banco do Brasil",
+    style: cfInput
+  })), /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("div", {
+    style: cfLabel
+  }, "Apelido"), /*#__PURE__*/React.createElement("input", {
+    value: form.apelido,
+    onChange: e => set('apelido', e.target.value),
+    placeholder: "BB Principal",
+    style: cfInput
+  })), /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("div", {
+    style: cfLabel
+  }, "Tipo"), /*#__PURE__*/React.createElement("select", {
+    value: form.tipo,
+    onChange: e => set('tipo', e.target.value),
+    style: cfInput
+  }, /*#__PURE__*/React.createElement("option", {
+    value: "corrente"
+  }, "Corrente"), /*#__PURE__*/React.createElement("option", {
+    value: "poupanca"
+  }, "Poupan\xE7a"), /*#__PURE__*/React.createElement("option", {
+    value: "outro"
+  }, "Outro")))), /*#__PURE__*/React.createElement("div", {
+    style: {
+      display: 'grid',
+      gridTemplateColumns: '1fr 1fr 1fr 1fr',
+      gap: 12,
+      marginBottom: 14
+    }
+  }, /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("div", {
+    style: cfLabel
+  }, "Ag\xEAncia"), /*#__PURE__*/React.createElement("input", {
+    value: form.agencia,
+    onChange: e => set('agencia', e.target.value),
+    style: cfInput
+  })), /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("div", {
+    style: cfLabel
+  }, "Conta"), /*#__PURE__*/React.createElement("input", {
+    value: form.conta,
+    onChange: e => set('conta', e.target.value),
+    style: cfInput
+  })), /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("div", {
+    style: cfLabel
+  }, "Saldo atual (R$)"), /*#__PURE__*/React.createElement("input", {
+    type: "number",
+    step: "0.01",
+    value: form.saldo_atual,
+    onChange: e => set('saldo_atual', e.target.value),
+    style: cfInput
+  })), /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("div", {
+    style: cfLabel
+  }, "Saldo em"), /*#__PURE__*/React.createElement("input", {
+    type: "date",
+    value: form.saldo_em,
+    onChange: e => set('saldo_em', e.target.value),
+    style: cfInput
+  }))), /*#__PURE__*/React.createElement("div", {
+    style: {
+      display: 'flex',
+      gap: 8
+    }
+  }, /*#__PURE__*/React.createElement("button", {
+    disabled: saving,
+    onClick: salvar,
+    style: cfBtn(C.p1)
+  }, saving ? 'Salvando...' : editId ? 'Salvar alterações' : '+ Cadastrar conta'), editId && /*#__PURE__*/React.createElement("button", {
+    onClick: cancelar,
+    style: cfBtn('none', C.ink)
+  }, "Cancelar"))), /*#__PURE__*/React.createElement("div", {
+    style: cfCard
+  }, /*#__PURE__*/React.createElement("div", {
+    style: {
+      fontWeight: 700,
+      marginBottom: 16,
+      color: C.ink
+    }
+  }, "Contas cadastradas"), loading && /*#__PURE__*/React.createElement("div", {
+    style: {
+      color: C.muted,
+      fontSize: 13
+    }
+  }, "Carregando..."), !loading && contas.length === 0 && /*#__PURE__*/React.createElement("div", {
+    style: {
+      color: C.muted,
+      fontSize: 13
+    }
+  }, "Nenhuma conta ainda. Na Fase 2, a conta do Banco do Brasil preenche o saldo sozinha."), contas.map(c => /*#__PURE__*/React.createElement("div", {
+    key: c.id,
+    style: {
+      display: 'flex',
+      alignItems: 'flex-start',
+      gap: 12,
+      padding: '14px 0',
+      borderBottom: '1px solid ' + C.border
+    }
+  }, /*#__PURE__*/React.createElement("div", {
+    style: {
+      fontSize: 24
+    }
+  }, c.provider === 'bb' ? '🟡' : '🏦'), /*#__PURE__*/React.createElement("div", {
+    style: {
+      flex: 1,
+      minWidth: 0
+    }
+  }, /*#__PURE__*/React.createElement("div", {
+    style: {
+      fontWeight: 700,
+      fontSize: 14,
+      color: c.ativo ? C.ink : C.muted
+    }
+  }, c.apelido || c.banco, !c.ativo ? ' (inativa)' : ''), /*#__PURE__*/React.createElement("div", {
+    style: {
+      fontSize: 12,
+      color: C.muted,
+      marginTop: 2
+    }
+  }, c.banco, " \xB7 ", c.tipo, c.agencia ? ' · Ag ' + c.agencia : '', c.conta ? ' · Cc ' + c.conta : ''), /*#__PURE__*/React.createElement("div", {
+    style: {
+      fontSize: 12,
+      color: C.muted,
+      marginTop: 4
+    }
+  }, "Saldo: ", /*#__PURE__*/React.createElement("b", {
+    style: {
+      color: C.ink
+    }
+  }, dinheiro(cfNum(c.saldo_atual))), c.saldo_em ? ' em ' + cfData(c.saldo_em) : '', c.provider === 'bb' ? ' · via BB' : '')), /*#__PURE__*/React.createElement("div", {
+    style: {
+      display: 'flex',
+      gap: 6,
+      flexShrink: 0
+    }
+  }, /*#__PURE__*/React.createElement("button", {
+    onClick: () => editar(c),
+    style: cfMiniBtn()
+  }, "\u270F\uFE0F Editar"), /*#__PURE__*/React.createElement("button", {
+    onClick: () => alternar(c),
+    style: cfMiniBtn(c.ativo ? C.p7 + '33' : C.p6 + '33', c.ativo ? '#b8860b' : C.p6, 'none')
+  }, c.ativo ? 'Desativar' : 'Ativar'), /*#__PURE__*/React.createElement("button", {
+    onClick: () => excluir(c),
+    style: cfMiniBtn(C.p4 + '22', C.p4, 'none')
+  }, "Excluir"))))));
+};
+const CfLancamentos = ({
+  lancs,
+  noTeto,
+  contas,
+  cats,
+  loading,
+  onChange,
+  contaNome
+}) => {
+  const vazio = {
+    data: cfHojeISO(),
+    tipo: 'saida',
+    valor: '',
+    descricao: '',
+    categoria: '',
+    quem: '',
+    conta_id: '',
+    status: 'previsto',
+    vencimento: '',
+    conta_fixa: false,
+    observacao: ''
+  };
+  const [form, setForm] = useState(vazio);
+  const [editId, setEditId] = useState(null);
+  const [saving, setSaving] = useState(false);
+  const [fMes, setFMes] = useState(''); // YYYY-MM
+  const [fTipo, setFTipo] = useState('todos');
+  const [fStatus, setFStatus] = useState('todos');
+  const set = (k, v) => setForm(f => ({
+    ...f,
+    [k]: v
+  }));
+  const catsDoTipo = cats.filter(c => c.tipo === 'ambos' || c.tipo === form.tipo);
+  const salvar = async () => {
+    if (!form.descricao.trim()) {
+      alert('Informe a descrição.');
+      return;
+    }
+    if (cfNum(form.valor) <= 0) {
+      alert('Informe um valor maior que zero.');
+      return;
+    }
+    setSaving(true);
+    const payload = {
+      data: form.data || cfHojeISO(),
+      tipo: form.tipo,
+      valor: cfNum(form.valor),
+      descricao: form.descricao.trim(),
+      categoria: form.categoria || null,
+      quem: form.quem.trim() || null,
+      conta_id: form.conta_id ? Number(form.conta_id) : null,
+      status: form.status,
+      vencimento: form.vencimento || null,
+      conta_fixa: !!form.conta_fixa,
+      observacao: form.observacao.trim() || null
+    };
+    try {
+      if (editId) {
+        const {
+          error
+        } = await supa.from('cf_lancamentos').update(payload).eq('id', editId);
+        if (error) throw error;
+      } else {
+        let uid = null;
+        try {
+          uid = (await supa.auth.getUser()).data.user?.id || null;
+        } catch (_) {}
+        const {
+          error
+        } = await supa.from('cf_lancamentos').insert({
+          ...payload,
+          created_by: uid
+        });
+        if (error) throw error;
+      }
+      setForm(vazio);
+      setEditId(null);
+      onChange();
+    } catch (e) {
+      alert('Erro ao salvar lançamento: ' + (e.message || 'tente de novo'));
+    }
+    setSaving(false);
+  };
+  const editar = l => {
+    setEditId(l.id);
+    setForm({
+      data: l.data || cfHojeISO(),
+      tipo: l.tipo,
+      valor: l.valor ?? '',
+      descricao: l.descricao || '',
+      categoria: l.categoria || '',
+      quem: l.quem || '',
+      conta_id: l.conta_id || '',
+      status: l.status,
+      vencimento: l.vencimento || '',
+      conta_fixa: !!l.conta_fixa,
+      observacao: l.observacao || ''
+    });
+    window.scrollTo({
+      top: 0,
+      behavior: 'smooth'
+    });
+  };
+  const cancelar = () => {
+    setEditId(null);
+    setForm(vazio);
+  };
+  const alternarStatus = async l => {
+    try {
+      await supa.from('cf_lancamentos').update({
+        status: l.status === 'previsto' ? 'realizado' : 'previsto'
+      }).eq('id', l.id);
+      onChange();
+    } catch (e) {
+      console.warn(e);
+    }
+  };
+  const excluir = async l => {
+    if (!confirm('Excluir este lançamento?')) return;
+    try {
+      await supa.from('cf_lancamentos').delete().eq('id', l.id);
+      onChange();
+    } catch (e) {
+      alert('Erro ao excluir: ' + (e.message || ''));
+    }
+  };
+  const filtrados = lancs.filter(l => (fTipo === 'todos' || l.tipo === fTipo) && (fStatus === 'todos' || l.status === fStatus) && (!fMes || (l.data || '').slice(0, 7) === fMes));
+  const somaEnt = filtrados.filter(l => l.tipo === 'entrada').reduce((s, l) => s + cfNum(l.valor), 0);
+  const somaSai = filtrados.filter(l => l.tipo === 'saida').reduce((s, l) => s + cfNum(l.valor), 0);
+  return /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("div", {
+    style: {
+      ...cfCard,
+      marginBottom: 20
+    }
+  }, /*#__PURE__*/React.createElement("div", {
+    style: {
+      fontWeight: 700,
+      marginBottom: 16,
+      color: C.ink
+    }
+  }, editId ? '✏️ Editar lançamento' : '📒 Novo lançamento'), /*#__PURE__*/React.createElement("div", {
+    style: {
+      display: 'grid',
+      gridTemplateColumns: '130px 130px 1fr 150px',
+      gap: 12,
+      marginBottom: 12
+    }
+  }, /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("div", {
+    style: cfLabel
+  }, "Data"), /*#__PURE__*/React.createElement("input", {
+    type: "date",
+    value: form.data,
+    onChange: e => set('data', e.target.value),
+    style: cfInput
+  })), /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("div", {
+    style: cfLabel
+  }, "Tipo"), /*#__PURE__*/React.createElement("select", {
+    value: form.tipo,
+    onChange: e => set('tipo', e.target.value),
+    style: cfInput
+  }, /*#__PURE__*/React.createElement("option", {
+    value: "saida"
+  }, "Sa\xEDda"), /*#__PURE__*/React.createElement("option", {
+    value: "entrada"
+  }, "Entrada"))), /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("div", {
+    style: cfLabel
+  }, "Descri\xE7\xE3o *"), /*#__PURE__*/React.createElement("input", {
+    value: form.descricao,
+    onChange: e => set('descricao', e.target.value),
+    placeholder: "Ex.: Compra de tinta",
+    style: cfInput
+  })), /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("div", {
+    style: cfLabel
+  }, "Valor (R$) *"), /*#__PURE__*/React.createElement("input", {
+    type: "number",
+    step: "0.01",
+    value: form.valor,
+    onChange: e => set('valor', e.target.value),
+    style: cfInput
+  }))), /*#__PURE__*/React.createElement("div", {
+    style: {
+      display: 'grid',
+      gridTemplateColumns: '1fr 1fr 1fr',
+      gap: 12,
+      marginBottom: 12
+    }
+  }, /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("div", {
+    style: cfLabel
+  }, "Categoria"), /*#__PURE__*/React.createElement("select", {
+    value: form.categoria,
+    onChange: e => set('categoria', e.target.value),
+    style: cfInput
+  }, /*#__PURE__*/React.createElement("option", {
+    value: ""
+  }, "\u2014"), catsDoTipo.map(c => /*#__PURE__*/React.createElement("option", {
+    key: c.id,
+    value: c.nome
+  }, c.nome)))), /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("div", {
+    style: cfLabel
+  }, "Quem (cliente/fornecedor)"), /*#__PURE__*/React.createElement("input", {
+    value: form.quem,
+    onChange: e => set('quem', e.target.value),
+    style: cfInput
+  })), /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("div", {
+    style: cfLabel
+  }, "Conta"), /*#__PURE__*/React.createElement("select", {
+    value: form.conta_id,
+    onChange: e => set('conta_id', e.target.value),
+    style: cfInput
+  }, /*#__PURE__*/React.createElement("option", {
+    value: ""
+  }, "\u2014"), contas.map(c => /*#__PURE__*/React.createElement("option", {
+    key: c.id,
+    value: c.id
+  }, c.apelido || c.banco))))), /*#__PURE__*/React.createElement("div", {
+    style: {
+      display: 'grid',
+      gridTemplateColumns: '150px 150px 1fr',
+      gap: 12,
+      marginBottom: 14,
+      alignItems: 'end'
+    }
+  }, /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("div", {
+    style: cfLabel
+  }, "Status"), /*#__PURE__*/React.createElement("select", {
+    value: form.status,
+    onChange: e => set('status', e.target.value),
+    style: cfInput
+  }, /*#__PURE__*/React.createElement("option", {
+    value: "previsto"
+  }, "Previsto"), /*#__PURE__*/React.createElement("option", {
+    value: "realizado"
+  }, "Realizado"))), /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("div", {
+    style: cfLabel
+  }, "Vencimento"), /*#__PURE__*/React.createElement("input", {
+    type: "date",
+    value: form.vencimento,
+    onChange: e => set('vencimento', e.target.value),
+    style: cfInput
+  })), /*#__PURE__*/React.createElement("label", {
+    style: {
+      display: 'flex',
+      alignItems: 'center',
+      gap: 8,
+      fontSize: 13,
+      color: C.ink,
+      cursor: 'pointer',
+      paddingBottom: 8
+    }
+  }, /*#__PURE__*/React.createElement("input", {
+    type: "checkbox",
+    checked: form.conta_fixa,
+    onChange: e => set('conta_fixa', e.target.checked)
+  }), " Conta fixa (se repete todo m\xEAs)")), /*#__PURE__*/React.createElement("div", {
+    style: {
+      display: 'flex',
+      gap: 8
+    }
+  }, /*#__PURE__*/React.createElement("button", {
+    disabled: saving,
+    onClick: salvar,
+    style: cfBtn(C.p1)
+  }, saving ? 'Salvando...' : editId ? 'Salvar alterações' : '+ Lançar'), editId && /*#__PURE__*/React.createElement("button", {
+    onClick: cancelar,
+    style: cfBtn('none', C.ink)
+  }, "Cancelar"))), /*#__PURE__*/React.createElement("div", {
+    style: cfCard
+  }, /*#__PURE__*/React.createElement("div", {
+    style: {
+      display: 'flex',
+      alignItems: 'center',
+      gap: 10,
+      marginBottom: 14,
+      flexWrap: 'wrap'
+    }
+  }, /*#__PURE__*/React.createElement("div", {
+    style: {
+      fontWeight: 700,
+      color: C.ink
+    }
+  }, "Lan\xE7amentos"), /*#__PURE__*/React.createElement("div", {
+    style: {
+      flex: 1
+    }
+  }), /*#__PURE__*/React.createElement("input", {
+    type: "month",
+    value: fMes,
+    onChange: e => setFMes(e.target.value),
+    style: {
+      ...cfInput,
+      width: 150
+    }
+  }), /*#__PURE__*/React.createElement("select", {
+    value: fTipo,
+    onChange: e => setFTipo(e.target.value),
+    style: {
+      ...cfInput,
+      width: 120
+    }
+  }, /*#__PURE__*/React.createElement("option", {
+    value: "todos"
+  }, "Todos"), /*#__PURE__*/React.createElement("option", {
+    value: "entrada"
+  }, "Entradas"), /*#__PURE__*/React.createElement("option", {
+    value: "saida"
+  }, "Sa\xEDdas")), /*#__PURE__*/React.createElement("select", {
+    value: fStatus,
+    onChange: e => setFStatus(e.target.value),
+    style: {
+      ...cfInput,
+      width: 130
+    }
+  }, /*#__PURE__*/React.createElement("option", {
+    value: "todos"
+  }, "Todos status"), /*#__PURE__*/React.createElement("option", {
+    value: "previsto"
+  }, "Previsto"), /*#__PURE__*/React.createElement("option", {
+    value: "realizado"
+  }, "Realizado"))), /*#__PURE__*/React.createElement("div", {
+    style: {
+      display: 'flex',
+      gap: 16,
+      marginBottom: 12,
+      fontSize: 13
+    }
+  }, /*#__PURE__*/React.createElement("span", {
+    style: {
+      color: C.p6,
+      fontWeight: 700
+    }
+  }, "Entradas: ", dinheiro(somaEnt)), /*#__PURE__*/React.createElement("span", {
+    style: {
+      color: C.p4,
+      fontWeight: 700
+    }
+  }, "Sa\xEDdas: ", dinheiro(somaSai)), /*#__PURE__*/React.createElement("span", {
+    style: {
+      color: C.ink,
+      fontWeight: 700
+    }
+  }, "Saldo: ", dinheiro(somaEnt - somaSai))), noTeto && /*#__PURE__*/React.createElement("div", {
+    style: {
+      fontSize: 12,
+      color: '#b8860b',
+      marginBottom: 10
+    }
+  }, "Mostrando os ", CF_LANC_LIMITE, " lan\xE7amentos mais recentes (lan\xE7amentos mais antigos que isso n\xE3o aparecem nesta lista). Os totais de \"a receber / a pagar\" do Resumo consideram todos os previstos, sem esse teto."), loading && /*#__PURE__*/React.createElement("div", {
+    style: {
+      color: C.muted,
+      fontSize: 13
+    }
+  }, "Carregando..."), !loading && filtrados.length === 0 && /*#__PURE__*/React.createElement("div", {
+    style: {
+      color: C.muted,
+      fontSize: 13
+    }
+  }, "Nenhum lan\xE7amento", fMes || fTipo !== 'todos' || fStatus !== 'todos' ? ' com esses filtros' : '', "."), filtrados.map(l => /*#__PURE__*/React.createElement("div", {
+    key: l.id,
+    style: {
+      display: 'flex',
+      alignItems: 'center',
+      gap: 12,
+      padding: '12px 0',
+      borderBottom: '1px solid ' + C.border
+    }
+  }, /*#__PURE__*/React.createElement("div", {
+    style: {
+      width: 76,
+      fontSize: 12,
+      color: C.muted
+    }
+  }, cfData(l.data)), /*#__PURE__*/React.createElement("div", {
+    style: {
+      flex: 1,
+      minWidth: 0
+    }
+  }, /*#__PURE__*/React.createElement("div", {
+    style: {
+      fontSize: 13,
+      color: C.ink,
+      fontWeight: 600
+    }
+  }, l.descricao, l.conta_fixa ? ' 🔁' : ''), /*#__PURE__*/React.createElement("div", {
+    style: {
+      fontSize: 11,
+      color: C.muted,
+      marginTop: 2
+    }
+  }, [l.categoria, l.quem, l.conta_id ? contaNome(l.conta_id) : null].filter(Boolean).join(' · ') || '—', l.vencimento ? ' · vence ' + cfData(l.vencimento) : '')), /*#__PURE__*/React.createElement("div", {
+    style: {
+      textAlign: 'right',
+      minWidth: 110
+    }
+  }, /*#__PURE__*/React.createElement("div", {
+    style: {
+      fontWeight: 700,
+      fontSize: 14,
+      color: l.tipo === 'saida' ? C.p4 : C.p6
+    }
+  }, l.tipo === 'saida' ? '− ' : '+ ', dinheiro(cfNum(l.valor))), /*#__PURE__*/React.createElement("button", {
+    onClick: () => alternarStatus(l),
+    title: "Clique para alternar",
+    style: {
+      ...cfMiniBtn(l.status === 'realizado' ? C.p6 + '22' : C.p7 + '33', l.status === 'realizado' ? C.p6 : '#b8860b', 'none'),
+      marginTop: 4,
+      padding: '2px 8px'
+    }
+  }, CF_STATUS_LABEL[l.status])), /*#__PURE__*/React.createElement("div", {
+    style: {
+      display: 'flex',
+      gap: 6,
+      flexShrink: 0
+    }
+  }, /*#__PURE__*/React.createElement("button", {
+    onClick: () => editar(l),
+    style: cfMiniBtn()
+  }, "\u270F\uFE0F"), /*#__PURE__*/React.createElement("button", {
+    onClick: () => excluir(l),
+    style: cfMiniBtn(C.p4 + '22', C.p4, 'none')
+  }, "\uD83D\uDDD1\uFE0F"))))));
+};
+const CfDividas = ({
+  dividas,
+  contas,
+  cats,
+  loading,
+  onChange,
+  contaNome
+}) => {
+  const vazio = {
+    credor: '',
+    descricao: '',
+    valor_total: '',
+    parcelas: '1',
+    valor_parcela: '',
+    dia_vencimento: '',
+    proximo_vencimento: '',
+    categoria: '',
+    conta_id: '',
+    observacao: ''
+  };
+  const [form, setForm] = useState(vazio);
+  const [editId, setEditId] = useState(null);
+  const [saving, setSaving] = useState(false);
+  const set = (k, v) => setForm(f => ({
+    ...f,
+    [k]: v
+  }));
+  const catsSaida = cats.filter(c => c.tipo === 'ambos' || c.tipo === 'saida');
+  const salvar = async () => {
+    if (!form.credor.trim()) {
+      alert('Informe o credor (a quem se deve).');
+      return;
+    }
+    setSaving(true);
+    const payload = {
+      credor: form.credor.trim(),
+      descricao: form.descricao.trim() || null,
+      valor_total: cfNum(form.valor_total),
+      parcelas: Math.max(1, parseInt(form.parcelas, 10) || 1),
+      valor_parcela: form.valor_parcela ? cfNum(form.valor_parcela) : null,
+      dia_vencimento: (() => {
+        const d = parseInt(form.dia_vencimento, 10);
+        return isFinite(d) && d >= 1 && d <= 31 ? d : null;
+      })(),
+      proximo_vencimento: form.proximo_vencimento || null,
+      categoria: form.categoria || null,
+      conta_id: form.conta_id ? Number(form.conta_id) : null,
+      observacao: form.observacao.trim() || null
+    };
+    try {
+      if (editId) {
+        const {
+          error
+        } = await supa.from('cf_dividas').update(payload).eq('id', editId);
+        if (error) throw error;
+      } else {
+        const {
+          error
+        } = await supa.from('cf_dividas').insert(payload);
+        if (error) throw error;
+      }
+      setForm(vazio);
+      setEditId(null);
+      onChange();
+    } catch (e) {
+      alert('Erro ao salvar dívida: ' + (e.message || 'tente de novo'));
+    }
+    setSaving(false);
+  };
+  const editar = d => {
+    setEditId(d.id);
+    setForm({
+      credor: d.credor || '',
+      descricao: d.descricao || '',
+      valor_total: d.valor_total ?? '',
+      parcelas: String(d.parcelas || 1),
+      valor_parcela: d.valor_parcela ?? '',
+      dia_vencimento: d.dia_vencimento ?? '',
+      proximo_vencimento: d.proximo_vencimento || '',
+      categoria: d.categoria || '',
+      conta_id: d.conta_id || '',
+      observacao: d.observacao || ''
+    });
+    window.scrollTo({
+      top: 0,
+      behavior: 'smooth'
+    });
+  };
+  const cancelar = () => {
+    setEditId(null);
+    setForm(vazio);
+  };
+  const alternar = async d => {
+    try {
+      await supa.from('cf_dividas').update({
+        status: d.status === 'aberta' ? 'quitada' : 'aberta'
+      }).eq('id', d.id);
+      onChange();
+    } catch (e) {
+      console.warn(e);
+    }
+  };
+  const excluir = async d => {
+    if (!confirm('Excluir a dívida com "' + d.credor + '"?')) return;
+    try {
+      await supa.from('cf_dividas').delete().eq('id', d.id);
+      onChange();
+    } catch (e) {
+      alert('Erro ao excluir: ' + (e.message || ''));
+    }
+  };
+  const abertas = dividas.filter(d => d.status === 'aberta');
+  const totalAberto = abertas.reduce((s, d) => s + cfNum(d.valor_total), 0);
+  return /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("div", {
+    style: {
+      ...cfCard,
+      marginBottom: 20
+    }
+  }, /*#__PURE__*/React.createElement("div", {
+    style: {
+      fontWeight: 700,
+      marginBottom: 16,
+      color: C.ink
+    }
+  }, editId ? '✏️ Editar dívida' : '📉 Nova dívida'), /*#__PURE__*/React.createElement("div", {
+    style: {
+      display: 'grid',
+      gridTemplateColumns: '1fr 1fr',
+      gap: 12,
+      marginBottom: 12
+    }
+  }, /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("div", {
+    style: cfLabel
+  }, "Credor (a quem se deve) *"), /*#__PURE__*/React.createElement("input", {
+    value: form.credor,
+    onChange: e => set('credor', e.target.value),
+    placeholder: "Ex.: Banco do Brasil, Fornecedor X",
+    style: cfInput
+  })), /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("div", {
+    style: cfLabel
+  }, "Descri\xE7\xE3o"), /*#__PURE__*/React.createElement("input", {
+    value: form.descricao,
+    onChange: e => set('descricao', e.target.value),
+    placeholder: "Ex.: Financiamento da van",
+    style: cfInput
+  }))), /*#__PURE__*/React.createElement("div", {
+    style: {
+      display: 'grid',
+      gridTemplateColumns: '1fr 1fr 1fr 1fr',
+      gap: 12,
+      marginBottom: 12
+    }
+  }, /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("div", {
+    style: cfLabel
+  }, "Valor total (R$)"), /*#__PURE__*/React.createElement("input", {
+    type: "number",
+    step: "0.01",
+    value: form.valor_total,
+    onChange: e => set('valor_total', e.target.value),
+    style: cfInput
+  })), /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("div", {
+    style: cfLabel
+  }, "Parcelas"), /*#__PURE__*/React.createElement("input", {
+    type: "number",
+    min: "1",
+    value: form.parcelas,
+    onChange: e => set('parcelas', e.target.value),
+    style: cfInput
+  })), /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("div", {
+    style: cfLabel
+  }, "Valor da parcela (R$)"), /*#__PURE__*/React.createElement("input", {
+    type: "number",
+    step: "0.01",
+    value: form.valor_parcela,
+    onChange: e => set('valor_parcela', e.target.value),
+    style: cfInput
+  })), /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("div", {
+    style: cfLabel
+  }, "Dia do vencimento"), /*#__PURE__*/React.createElement("input", {
+    type: "number",
+    min: "1",
+    max: "31",
+    value: form.dia_vencimento,
+    onChange: e => set('dia_vencimento', e.target.value),
+    style: cfInput
+  }))), /*#__PURE__*/React.createElement("div", {
+    style: {
+      display: 'grid',
+      gridTemplateColumns: '1fr 1fr 1fr',
+      gap: 12,
+      marginBottom: 14
+    }
+  }, /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("div", {
+    style: cfLabel
+  }, "Pr\xF3ximo vencimento"), /*#__PURE__*/React.createElement("input", {
+    type: "date",
+    value: form.proximo_vencimento,
+    onChange: e => set('proximo_vencimento', e.target.value),
+    style: cfInput
+  })), /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("div", {
+    style: cfLabel
+  }, "Categoria"), /*#__PURE__*/React.createElement("select", {
+    value: form.categoria,
+    onChange: e => set('categoria', e.target.value),
+    style: cfInput
+  }, /*#__PURE__*/React.createElement("option", {
+    value: ""
+  }, "\u2014"), catsSaida.map(c => /*#__PURE__*/React.createElement("option", {
+    key: c.id,
+    value: c.nome
+  }, c.nome)))), /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("div", {
+    style: cfLabel
+  }, "Conta (de onde paga)"), /*#__PURE__*/React.createElement("select", {
+    value: form.conta_id,
+    onChange: e => set('conta_id', e.target.value),
+    style: cfInput
+  }, /*#__PURE__*/React.createElement("option", {
+    value: ""
+  }, "\u2014"), contas.map(c => /*#__PURE__*/React.createElement("option", {
+    key: c.id,
+    value: c.id
+  }, c.apelido || c.banco))))), /*#__PURE__*/React.createElement("div", {
+    style: {
+      marginBottom: 14
+    }
+  }, /*#__PURE__*/React.createElement("div", {
+    style: cfLabel
+  }, "Observa\xE7\xE3o"), /*#__PURE__*/React.createElement("input", {
+    value: form.observacao,
+    onChange: e => set('observacao', e.target.value),
+    style: cfInput
+  })), /*#__PURE__*/React.createElement("div", {
+    style: {
+      display: 'flex',
+      gap: 8
+    }
+  }, /*#__PURE__*/React.createElement("button", {
+    disabled: saving,
+    onClick: salvar,
+    style: cfBtn(C.p1)
+  }, saving ? 'Salvando...' : editId ? 'Salvar alterações' : '+ Cadastrar dívida'), editId && /*#__PURE__*/React.createElement("button", {
+    onClick: cancelar,
+    style: cfBtn('none', C.ink)
+  }, "Cancelar"))), /*#__PURE__*/React.createElement("div", {
+    style: cfCard
+  }, /*#__PURE__*/React.createElement("div", {
+    style: {
+      display: 'flex',
+      alignItems: 'center',
+      marginBottom: 16
+    }
+  }, /*#__PURE__*/React.createElement("div", {
+    style: {
+      fontWeight: 700,
+      color: C.ink
+    }
+  }, "D\xEDvidas"), /*#__PURE__*/React.createElement("div", {
+    style: {
+      flex: 1
+    }
+  }), /*#__PURE__*/React.createElement("div", {
+    style: {
+      fontSize: 13,
+      color: C.p4,
+      fontWeight: 700
+    }
+  }, "Em aberto: ", dinheiro(totalAberto))), loading && /*#__PURE__*/React.createElement("div", {
+    style: {
+      color: C.muted,
+      fontSize: 13
+    }
+  }, "Carregando..."), !loading && dividas.length === 0 && /*#__PURE__*/React.createElement("div", {
+    style: {
+      color: C.muted,
+      fontSize: 13
+    }
+  }, "Nenhuma d\xEDvida cadastrada."), dividas.map(d => /*#__PURE__*/React.createElement("div", {
+    key: d.id,
+    style: {
+      display: 'flex',
+      alignItems: 'flex-start',
+      gap: 12,
+      padding: '14px 0',
+      borderBottom: '1px solid ' + C.border,
+      opacity: d.status === 'quitada' ? 0.6 : 1
+    }
+  }, /*#__PURE__*/React.createElement("div", {
+    style: {
+      flex: 1,
+      minWidth: 0
+    }
+  }, /*#__PURE__*/React.createElement("div", {
+    style: {
+      fontWeight: 700,
+      fontSize: 14,
+      color: C.ink
+    }
+  }, d.credor, d.status === 'quitada' ? ' ✓ quitada' : ''), /*#__PURE__*/React.createElement("div", {
+    style: {
+      fontSize: 12,
+      color: C.muted,
+      marginTop: 2
+    }
+  }, d.descricao || '—', d.conta_id ? ' · paga de ' + contaNome(d.conta_id) : ''), /*#__PURE__*/React.createElement("div", {
+    style: {
+      fontSize: 12,
+      color: C.muted,
+      marginTop: 4
+    }
+  }, /*#__PURE__*/React.createElement("b", {
+    style: {
+      color: C.ink
+    }
+  }, dinheiro(cfNum(d.valor_total))), d.parcelas > 1 ? ' em ' + d.parcelas + 'x' + (d.valor_parcela ? ' de ' + dinheiro(cfNum(d.valor_parcela)) : '') : '', d.proximo_vencimento ? ' · próx. ' + cfData(d.proximo_vencimento) : d.dia_vencimento ? ' · vence dia ' + d.dia_vencimento : '')), /*#__PURE__*/React.createElement("div", {
+    style: {
+      display: 'flex',
+      gap: 6,
+      flexShrink: 0
+    }
+  }, /*#__PURE__*/React.createElement("button", {
+    onClick: () => editar(d),
+    style: cfMiniBtn()
+  }, "\u270F\uFE0F Editar"), /*#__PURE__*/React.createElement("button", {
+    onClick: () => alternar(d),
+    style: cfMiniBtn(d.status === 'aberta' ? C.p6 + '22' : C.p7 + '33', d.status === 'aberta' ? C.p6 : '#b8860b', 'none')
+  }, d.status === 'aberta' ? 'Quitar' : 'Reabrir'), /*#__PURE__*/React.createElement("button", {
+    onClick: () => excluir(d),
+    style: cfMiniBtn(C.p4 + '22', C.p4, 'none')
+  }, "Excluir"))))));
+};
 const PAGES_DEF = [{
   id: 'dashboard',
   icon: '📊',
@@ -21018,6 +22328,12 @@ const PAGES_DEF = [{
   label: 'Histórico de alterações',
   section: 'DADOS',
   component: /*#__PURE__*/React.createElement(HistoricoAlteracoes, null)
+}, {
+  id: 'cashflow',
+  icon: '💰',
+  label: 'Fluxo de Caixa',
+  section: 'DADOS',
+  component: /*#__PURE__*/React.createElement(FluxoDeCaixa, null)
 }];
 class ErrorBoundary extends React.Component {
   constructor(props) {
@@ -21471,6 +22787,9 @@ function App() {
   const [page, setPage] = useState('dashboard');
   const [loggedIn, setLoggedIn] = useState(false);
   const [authChecking, setAuthChecking] = useState(true);
+  // Acesso ao Fluxo de Caixa: só quem está em cf_access (Jackson/Fabio). A RLS
+  // é a trava de verdade; isto só esconde o item do menu de quem não tem.
+  const [cashflowOk, setCashflowOk] = useState(false);
   const [loginError, setLoginError] = useState('');
   const [loginLoading, setLoginLoading] = useState(false);
   const [email, setEmail] = useState('');
@@ -21629,17 +22948,31 @@ function App() {
           const {
             data: prof
           } = await supa.from('profiles').select('portal_access').eq('id', session.user.id).single();
-          if (prof && prof.portal_access) setLoggedIn(true);
+          if (prof && prof.portal_access) {
+            setLoggedIn(true);
+            // Fluxo de Caixa: só aparece no menu pra quem está em cf_access.
+            // Se a tabela ainda não existe (migration não rodada), o catch
+            // deixa cashflowOk=false e o item fica escondido.
+            try {
+              const {
+                data: acc
+              } = await supa.from('cf_access').select('user_id').eq('user_id', session.user.id).maybeSingle();
+              setCashflowOk(!!acc);
+            } catch (_) {
+              setCashflowOk(false);
+            }
+          }
         }
       } catch (e) {/* sessão inválida: mostra login */} finally {
         setAuthChecking(false);
       }
     })();
   }, []);
-  const PAGES = React.useMemo(() => PAGES_DEF.map(p => ({
+  const PAGES = React.useMemo(() => PAGES_DEF.filter(p => p.id !== 'cashflow' || cashflowOk) // Fluxo de Caixa: só Jackson/Fabio
+  .map(p => ({
     ...p,
     badge: p.badgeKey ? badges[p.badgeKey] || null : undefined
-  })), [badges]);
+  })), [badges, cashflowOk]);
   // Estes hooks PRECISAM rodar antes dos early returns abaixo, senao a
   // ordem dos hooks muda entre renders (Rules of Hooks).
   const currentPage = React.useMemo(() => PAGES.find(p => p.id === page), [PAGES, page]);
