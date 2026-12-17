@@ -22790,6 +22790,9 @@ function App() {
   // Acesso ao Fluxo de Caixa: só quem está em cf_access (Jackson/Fabio). A RLS
   // é a trava de verdade; isto só esconde o item do menu de quem não tem.
   const [cashflowOk, setCashflowOk] = useState(false);
+  // Responsivo: no celular o menu lateral vira gaveta (abre/fecha pelo ☰).
+  const [menuAberto, setMenuAberto] = useState(false);
+  const [isMobile, setIsMobile] = useState(() => typeof window !== 'undefined' ? window.innerWidth < 820 : false);
   const [loginError, setLoginError] = useState('');
   const [loginLoading, setLoginLoading] = useState(false);
   const [email, setEmail] = useState('');
@@ -22983,12 +22986,25 @@ function App() {
   // ordem dos hooks muda entre renders (Rules of Hooks).
   const currentPage = React.useMemo(() => PAGES.find(p => p.id === page), [PAGES, page]);
   const sections = React.useMemo(() => [...new Set(PAGES.map(p => p.section))], [PAGES]);
-  const handleNav = React.useCallback(id => setPage(id), []);
+  const handleNav = React.useCallback(id => {
+    setPage(id);
+    setMenuAberto(false);
+  }, []);
   // Outras telas pedem uma conversa de Chats 3-Way (ver abrirConversaNoPortal).
   useEffect(() => {
     const onAbrir = () => setPage('chats');
     window.addEventListener('portal:abrir-chat', onAbrir);
     return () => window.removeEventListener('portal:abrir-chat', onAbrir);
+  }, []);
+  // Responsivo: acompanha a largura da tela; ao voltar pro desktop, fecha a gaveta.
+  useEffect(() => {
+    const onResize = () => {
+      const m = window.innerWidth < 820;
+      setIsMobile(m);
+      if (!m) setMenuAberto(false);
+    };
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
   }, []);
   if (authChecking) return /*#__PURE__*/React.createElement("div", {
     style: {
@@ -23175,7 +23191,15 @@ function App() {
       minHeight: '100vh',
       fontFamily: 'DM Sans, sans-serif'
     }
-  }, /*#__PURE__*/React.createElement("nav", {
+  }, isMobile && menuAberto && /*#__PURE__*/React.createElement("div", {
+    onClick: () => setMenuAberto(false),
+    style: {
+      position: 'fixed',
+      inset: 0,
+      background: 'rgba(0,0,0,0.5)',
+      zIndex: 150
+    }
+  }), /*#__PURE__*/React.createElement("nav", {
     "aria-label": "Menu administrativo",
     style: {
       width: 240,
@@ -23185,9 +23209,12 @@ function App() {
       left: 0,
       height: '100vh',
       overflow: 'hidden',
-      zIndex: 100,
+      zIndex: 200,
       display: 'flex',
-      flexDirection: 'column'
+      flexDirection: 'column',
+      transform: isMobile && !menuAberto ? 'translateX(-100%)' : 'translateX(0)',
+      transition: 'transform .25s ease',
+      boxShadow: isMobile && menuAberto ? '0 0 40px rgba(0,0,0,0.5)' : 'none'
     }
   }, /*#__PURE__*/React.createElement(Logo, null), /*#__PURE__*/React.createElement("div", {
     style: {
@@ -23250,8 +23277,9 @@ function App() {
     }
   }, "Plano Business \xB7 Ativo"))))), /*#__PURE__*/React.createElement("div", {
     style: {
-      marginLeft: 240,
+      marginLeft: isMobile ? 0 : 240,
       flex: 1,
+      minWidth: 0,
       display: 'flex',
       flexDirection: 'column'
     }
@@ -23260,7 +23288,7 @@ function App() {
     style: {
       background: C.white,
       borderBottom: '1px solid ' + C.border,
-      padding: '0 28px',
+      padding: isMobile ? '0 12px' : '0 28px',
       height: 60,
       display: 'flex',
       alignItems: 'center',
@@ -23269,28 +23297,59 @@ function App() {
       top: 0,
       zIndex: 50
     }
-  }, /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("div", {
+  }, /*#__PURE__*/React.createElement("div", {
+    style: {
+      display: 'flex',
+      alignItems: 'center',
+      gap: 10,
+      minWidth: 0
+    }
+  }, isMobile && /*#__PURE__*/React.createElement("button", {
+    "aria-label": "Abrir menu",
+    onClick: () => setMenuAberto(v => !v),
+    style: {
+      background: 'transparent',
+      border: 'none',
+      fontSize: 24,
+      lineHeight: 1,
+      cursor: 'pointer',
+      color: C.ink,
+      padding: '4px 6px',
+      flexShrink: 0
+    }
+  }, "\u2630"), /*#__PURE__*/React.createElement("div", {
+    style: {
+      minWidth: 0
+    }
+  }, /*#__PURE__*/React.createElement("div", {
     style: {
       fontFamily: 'Syne, sans-serif',
       fontSize: 18,
       fontWeight: 800,
-      color: C.ink
+      color: C.ink,
+      whiteSpace: 'nowrap',
+      overflow: 'hidden',
+      textOverflow: 'ellipsis'
     }
   }, currentPage?.label), /*#__PURE__*/React.createElement("div", {
     style: {
       fontSize: 12,
-      color: C.muted
+      color: C.muted,
+      whiteSpace: 'nowrap',
+      overflow: 'hidden',
+      textOverflow: 'ellipsis'
     }
   }, new Date().toLocaleDateString('pt-BR', {
     weekday: 'long',
     day: 'numeric',
     month: 'long',
     year: 'numeric'
-  }))), /*#__PURE__*/React.createElement("div", {
+  })))), /*#__PURE__*/React.createElement("div", {
     style: {
       display: 'flex',
       alignItems: 'center',
-      gap: 12
+      gap: 12,
+      flexShrink: 0
     }
   }, /*#__PURE__*/React.createElement("button", {
     onClick: () => {
@@ -23310,8 +23369,9 @@ function App() {
     }
   }, "Sair"))), /*#__PURE__*/React.createElement("main", {
     style: {
-      padding: 28,
-      flex: 1
+      padding: isMobile ? 14 : 28,
+      flex: 1,
+      minWidth: 0
     }
   }, currentPage?.component)));
 }
